@@ -242,6 +242,10 @@ them. Commands that finished recently also get a flat row at the top of the
 all view, failures first, so a broken build or test run is the first thing you
 see. Older tmux versions report no command state, so nothing changes there.
 
+With tmux-attention 0.15+, rows also carry the agent's summary phrase (dim
+italic, from `tmux-attention summary set`) and, on window rows, the branch PR
+status, e.g. `los / api · fix PR cache · #1286 ✓`.
+
 ## Testing
 
 Run the smoke checks before changing behavior:

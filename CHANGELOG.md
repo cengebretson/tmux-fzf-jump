@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Show tmux-attention's agent summary phrase on pane, window and attention rows,
+  and the branch PR status on window rows.
+
 ## [2.10.0] - 2026-11-03
 
 ### Added

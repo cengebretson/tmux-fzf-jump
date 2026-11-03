@@ -330,6 +330,13 @@ _expect_row "build" "agent panes hide command state" 1 '' 1 '' 240 '' 'claude-1'
 _expect_row "build" "agent context hides command state" 1 1 1 '' 240 '' ''
 _expect_row "build" "multi-pane windows leave state to pane rows" 2 '' 0 2 30 900 ''
 
+# Agent summary and PR from tmux-attention (fields 18 summary, 19 PR).
+summary_row="$(_cmd_row 1 1 0 '' 0 '' 'claude-1')$(printf '\tfix PR cache\t#42 ✓')"
+[[ "$(_fzj_window_row "${summary_row}")" == *"build · fix PR cache · #42 ✓" ]] || {
+    printf 'window row should carry the agent summary and PR\n%s\n' "$(_fzj_window_row "${summary_row}")" >&2
+    exit 1
+}
+
 rm -f "${window_awk}"
 
 # Recent block, end to end through a real tmux 3.8 server: a finished command
