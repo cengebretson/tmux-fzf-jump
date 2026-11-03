@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-11-03
+
 ### Added
 
 - Show shell command state on pane rows, single-pane window rows and attention
@@ -261,7 +263,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Baseline release of the fzf-based session/window/pane switcher.
 
-[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.2...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.2...v2.10.0
 [2.9.2]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.1...v2.9.2
 [2.9.1]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.8.2...v2.9.0
