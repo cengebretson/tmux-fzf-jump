@@ -20,7 +20,7 @@ jobs:
           FZF_VERSION: 0.73.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y tmux shellcheck
+          sudo apt-get install -y tmux shellcheck fish
           gh release download "v${FZF_VERSION}" \
             --repo junegunn/fzf \
             --pattern "fzf-${FZF_VERSION}-linux_amd64.tar.gz" \
@@ -32,12 +32,13 @@ jobs:
         run: tests/check.sh
 
   test-macos:
-    runs-on: macos-latest
+    # Avoid the macOS ARM runner capacity failures; keep testing system Bash.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
       - name: Install dependencies
-        run: brew install fzf shellcheck tmux
+        run: brew install fzf shellcheck tmux fish
 
       - name: Run smoke checks with system Bash
         run: /bin/bash tests/check.sh

@@ -20,7 +20,7 @@ jobs:
           FZF_VERSION: 0.73.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y tmux shellcheck
+          sudo apt-get install -y tmux shellcheck fish
           gh release download "v${FZF_VERSION}" \
             --repo junegunn/fzf \
             --pattern "fzf-${FZF_VERSION}-linux_amd64.tar.gz" \
