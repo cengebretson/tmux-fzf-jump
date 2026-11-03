@@ -270,13 +270,17 @@ src = pathlib.Path(sys.argv[1]).read_text()
 m = re.search(r"tmux list-windows -a .*?awk -F'\\t'.*?'\{(.*?)\}'", src, re.S)
 if not m:
     sys.exit("window awk block not found in select_pane.sh")
-print("{" + m.group(1) + "}")
+helpers = re.search(r"^_FZJ_CMD_AWK_SRC='(.*?)'$", src, re.S | re.M)
+if not helpers:
+    sys.exit("_FZJ_CMD_AWK_SRC not found in select_pane.sh")
+print("{" + m.group(1) + "}" + helpers.group(1))
 PYEOF
 
 _fzj_window_row() {
     printf '%s\n' "$1" |
         awk -F'\t' -v indent="" -v window_icon="W" -v sep=">" -v cur_s="" -v cur_w="" \
             -v hc="1;1;1" -v ac="2;2;2" -v ai="I" -v ab="B" -v ar="R" -v ad="D" -v aw="A" \
+            -v ec="3;3;3" -v recent=600 -v now=1000 \
             -f "${window_awk}" |
         sed 's/\x1b\[[0-9;]*m//g'
 }
@@ -303,7 +307,78 @@ grep -q "los > plainwin$" <<<"$(_fzj_window_row "${plain_row}")" || {
     exit 1
 }
 
+# Shell command state on single-pane window rows (tmux 3.8 OSC 133 fields):
+#         13 running, 14 status, 15 duration, 16 end time, 17 pane owner.
+_cmd_row() {
+    printf '100\tlos\t1\t@1\tbuild\t%s\t3\t0\t\t$0\t\t%s\t%s\t%s\t%s\t%s\t%s' "$@"
+}
+_expect_row() {
+    local expected="$1" label="$2" actual
+    shift 2
+    actual="$(_fzj_window_row "$(_cmd_row "$@")")"
+    [[ "${actual}" == *"${expected}" ]] || {
+        printf '%s\nexpected suffix: %s\nactual:          %s\n' "${label}" "${expected}" "${actual}" >&2
+        exit 1
+    }
+}
+_expect_row "build ⏵ 4m" "running command shows its elapsed time" 1 '' 1 '' 240 '' ''
+_expect_row "build ✗ 2" "failed command shows its exit status" 1 '' 0 2 30 900 ''
+_expect_row "build ✗ 2" "a failure stays visible after the recent window" 1 '' 0 2 30 1 ''
+_expect_row "build ✓" "recent success shows a check" 1 '' 0 0 30 900 ''
+_expect_row "build" "old success shows nothing" 1 '' 0 0 30 1 ''
+_expect_row "build" "agent panes hide command state" 1 '' 1 '' 240 '' 'claude-1'
+_expect_row "build" "agent context hides command state" 1 1 1 '' 240 '' ''
+_expect_row "build" "multi-pane windows leave state to pane rows" 2 '' 0 2 30 900 ''
+
 rm -f "${window_awk}"
+
+# Recent block, end to end through a real tmux 3.8 server: a finished command
+# gets a flat row at the top of the all view.
+if command -v tmux >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
+    tmux_version="$(tmux -V | awk '{print $2}')"
+    tmux_version="${tmux_version#next-}"
+    if [[ "${tmux_version%%.*}" -gt 3 || ( "${tmux_version%%.*}" -eq 3 && "${tmux_version#*.}" > "7z" ) ]]; then
+        recent_dir="$(mktemp -d "${TMPDIR:-/tmp}/fzj-recent.XXXXXX")"
+        recent_sock="${recent_dir}/tmux.sock"
+        printf '#!/usr/bin/env bash\nexec %q -S %q "$@"\n' "$(command -v tmux)" "${recent_sock}" > "${recent_dir}/tmux"
+        printf '#!/usr/bin/env bash\ncat > "${FZJ_LIST_CAPTURE}"\n' > "${recent_dir}/fzf-body"
+        printf '#!/usr/bin/env bash\n[[ "$1" == --version ]] && { echo "0.65.0 (shim)"; exit 0; }\nexec %q\n' "${recent_dir}/fzf-body" > "${recent_dir}/fzf"
+        chmod +x "${recent_dir}/tmux" "${recent_dir}/fzf" "${recent_dir}/fzf-body"
+        "${recent_dir}/tmux" -f /dev/null new-session -d -s recent -x 120 -y 30 fish --no-config
+        "${recent_dir}/tmux" split-window -d -t recent fish --no-config
+        sleep 1.5
+        "${recent_dir}/tmux" send-keys -t recent:0.0 'false' Enter
+        "${recent_dir}/tmux" send-keys -t recent:0.1 'true' Enter
+        sleep 1
+        recent_list="${recent_dir}/list"
+        FZJ_LIST_CAPTURE="${recent_list}" PATH="${recent_dir}:${PATH}" TMUX="${recent_sock},0,0" \
+            ./select_pane.sh --test >/dev/null
+        plain_list="$(sed 's/\x1b\[[0-9;]*m//g' "${recent_list}")"
+        first_line="$(head -1 <<< "${plain_list}")"
+        second_line="$(sed -n 2p <<< "${plain_list}")"
+        [[ "${first_line}" == *"✗ recent / "*"exit 1"*"ago" ]] || {
+            printf 'failed command should lead the recent block\n%s\n' "${plain_list}" >&2
+            exit 1
+        }
+        [[ "${second_line}" == *"✓ recent / "*"ok"*"ago" ]] || {
+            printf 'successful command should follow failures in the recent block\n%s\n' "${plain_list}" >&2
+            exit 1
+        }
+        grep -q '✗ 1$' <<< "${plain_list}" || {
+            printf 'the failed pane row should carry its exit status\n%s\n' "${plain_list}" >&2
+            exit 1
+        }
+        "${recent_dir}/tmux" set-option -g @fzf_pane_switch_recent-seconds 0
+        FZJ_LIST_CAPTURE="${recent_list}" PATH="${recent_dir}:${PATH}" TMUX="${recent_sock},0,0" \
+            ./select_pane.sh --test >/dev/null
+        if grep -q ' ago' "${recent_list}"; then
+            printf 'recent-seconds 0 should disable the recent block\n' >&2
+            exit 1
+        fi
+        "${recent_dir}/tmux" kill-server
+        rm -rf "${recent_dir}"
+    fi
+fi
 
 # Window context still drives the working icon, but project labels belong to pane rows only.
 grep -q '@agent_context_active' select_pane.sh

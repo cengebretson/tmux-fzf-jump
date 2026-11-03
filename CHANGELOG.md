@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Show shell command state on pane rows, single-pane window rows and attention
+  rows on tmux 3.8+: elapsed time while running, exit status after a failure,
+  and a check after a recent success. Agent-owned panes are skipped.
+- Add a recent block at the top of the all view listing commands that finished
+  within `@fzf_pane_switch_recent-seconds` (default 600, `0` disables), failures
+  first.
+
 ## [2.9.2] - 2026-08-25
 
 ### Changed

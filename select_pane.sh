@@ -7,6 +7,40 @@ _FZJ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=defaults.sh
 source "${_FZJ_DIR}/defaults.sh"
 
+# Shared awk helpers for shell command state, appended after each row program
+# (awk allows function definitions anywhere at top level). Every caller passes
+# -v now=<epoch>, -v ec=<error rgb> and -v recent=<seconds>.
+#
+# cmd_state(running, status, dur, end_t, agent) renders the dimmed suffix for a
+# row: "⏵ 4m" while an OSC 133 command runs, "✗ <status>" after a failure, and
+# "✓" for a success within the recent window. Agent panes get nothing, because
+# their agent icon already says more than "a command has run for 3h".
+#
+# fzj_age(delta) formats a non-negative second count as 42s, 5m, 3h or 2d, and
+# basename(path) returns the last path component.
+# Defined at file scope (not inside select_pane) so tests can extract it.
+_FZJ_CMD_AWK_SRC='
+function basename(path) {
+    sub(/\/+$/, "", path)
+    sub(/.*\//, "", path)
+    return path
+}
+function fzj_age(delta) {
+    if (delta < 0) delta = 0
+    if (delta < 60) return delta "s"
+    if (delta < 3600) return int(delta / 60) "m"
+    if (delta < 86400) return int(delta / 3600) "h"
+    return int(delta / 86400) "d"
+}
+function cmd_state(running, status, dur, end_t, agent) {
+    if (agent) return ""
+    if (running == "1") return (dur ~ /^[0-9]+$/) ? " \033[2m⏵ " fzj_age(dur) "\033[0m" : ""
+    if (status !~ /^[0-9]+$/ || end_t !~ /^[0-9]+$/) return ""
+    if (status != 0) return " \033[38;2;" ec "m✗ " status "\033[0m"
+    if (recent > 0 && now - end_t <= recent) return " \033[2m✓\033[0m"
+    return ""
+}'
+
 function select_pane() {
     local fzf_version has_border_styling=false
     local pane target preview_pane preview_min_width client_width preview_window
@@ -80,6 +114,9 @@ function select_pane() {
     export _FZJ_AI="${attention_icon_input}" _FZJ_AB="${attention_icon_blocked}"
     export _FZJ_AR="${attention_icon_review}" _FZJ_AD="${attention_icon_done}"
     export _FZJ_AW="${attention_icon_working}"
+    _FZJ_RECENT="$(get_tmux_option '@fzf_pane_switch_recent-seconds' "${default_recent_seconds}")"
+    [[ "${_FZJ_RECENT}" =~ ^[0-9]+$ ]] || _FZJ_RECENT="${default_recent_seconds}"
+    export _FZJ_RECENT _FZJ_EC="${default_error_color}" _FZJ_CMD_AWK="${_FZJ_CMD_AWK_SRC}"
 
     _fzj_list() {
         local cs cw cp view='all'
@@ -100,17 +137,12 @@ function select_pane() {
             # Attention is pane-scoped, so this view intentionally flattens the
             # hierarchy and includes marked panes even in single-pane windows.
             # Sort by tmux-attention's priority, then newest marker first.
-            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}' | \
-                awk -F'\t' -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v now="$(date +%s)" '
-                    function marker_age(updated, delta) {
+            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}' | \
+                awk -F'\t' -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '
+                    function marker_age(updated) {
                         if (updated !~ /^[0-9]+$/ || updated == 0) return ""
-                        delta = now - updated
-                        if (delta < 0) delta = 0
-                        if (delta < 60) return delta "s"
-                        if (delta < 3600) return int(delta / 60) "m"
-                        if (delta < 86400) return int(delta / 3600) "h"
-                        return int(delta / 86400) "d"
-                    }
+                        return fzj_age(now - updated)
+                    }'"${_FZJ_CMD_AWK}"'
                     $7=="input" || $7=="blocked" || $7=="review" || $7=="done" {
                         priority = ($7=="input") ? 0 : (($7=="blocked") ? 1 : (($7=="review") ? 2 : 3))
                         updated = ($11 ~ /^[0-9]+$/) ? $11 : 0
@@ -123,7 +155,8 @@ function select_pane() {
                         rsn = ($9 != "") ? " \033[2m(" $9 ")\033[0m" : ""
                         age = marker_age(updated)
                         age_text = (age != "") ? " \033[2m" age "\033[0m" : ""
-                        printf "%d:%010d:%s:%05d:%05d %s %s%s [%s] %s%s%s%s\n", priority, newest, $8, $2, $3, $4, b, row_icon, $7, label, r, rsn, age_text
+                        cmd = cmd_state($12, $13, $14, $15, $16 != "")
+                        printf "%d:%010d:%s:%05d:%05d %s %s%s [%s] %s%s%s%s%s\n", priority, newest, $8, $2, $3, $4, b, row_icon, $7, label, r, rsn, age_text, cmd
                     }' | sort | cut -d' ' -f2-
             return
         fi
@@ -135,14 +168,14 @@ function select_pane() {
                 awk -F'\t' -v icon="${_FZJ_SI}" -v cur="${cs}" -v hc="${_FZJ_HC}" '{
                     ts = 9999999999 - $1
                     b = ($2==cur) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""
-                    printf "%010d:%s:00000:00000:0 %s %s%s %s%s\n", ts, $3, $3, b, icon, $2, r
+                    printf "1:%010d:%s:00000:00000:0 %s %s%s %s%s\n", ts, $3, $3, b, icon, $2, r
                 }'
             # Always list every window beneath its session — including the sole
             # window of a single-window session — so its activity and
             # tmux-attention marker are never hidden. (Panes below still collapse
             # when a window has only one.)
-            tmux list-windows -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{window_id}\t#{window_name}\t#{window_panes}\t#{session_windows}\t#{window_activity_flag}\t#{@agent_attention}\t#{session_id}\t#{@agent_attention_reason}\t#{@agent_context_active}' | \
-                awk -F'\t' -v indent="${_FZJ_IN}" -v window_icon="${_FZJ_WI}" -v sep="${_FZJ_SEP}" -v cur_s="${cs}" -v cur_w="${cw}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" '{
+            tmux list-windows -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{window_id}\t#{window_name}\t#{window_panes}\t#{session_windows}\t#{window_activity_flag}\t#{@agent_attention}\t#{session_id}\t#{@agent_attention_reason}\t#{@agent_context_active}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}' | \
+                awk -F'\t' -v indent="${_FZJ_IN}" -v window_icon="${_FZJ_WI}" -v sep="${_FZJ_SEP}" -v cur_s="${cs}" -v cur_w="${cw}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '{
                     ts = 9999999999 - $1
                     b = ($2==cur_s && $3==cur_w) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""
                     act = ($8=="1") ? " \033[38;2;" ac "m●\033[0m" : ""
@@ -154,10 +187,25 @@ function select_pane() {
                     # Window names are deliberate, stable human labels. Agent context still
                     # controls the working icon, but it does not replace the chosen name.
                     wlbl = $5
-                    printf "%010d:%s:%05d:00000:1 %s %s%s %s %s %s%s%s%s\n", ts, $10, $3, $4, b, row_icon, $2, sep, wlbl, r, act, rsn
-                }'
-            tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}' | \
-                awk -F'\t' -v indent="${_FZJ_IN}${_FZJ_IN}" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" '$7 > 1 {
+                    # A single-pane window has no pane row, so it carries the command
+                    # state of that pane (pane formats resolve to the active pane).
+                    cmd = ($6 == "1") ? cmd_state($13, $14, $15, $16, $12 == "1" || $17 != "") : ""
+                    printf "1:%010d:%s:%05d:00000:1 %s %s%s %s %s %s%s%s%s%s\n", ts, $10, $3, $4, b, row_icon, $2, sep, wlbl, r, act, rsn, cmd
+                }'"${_FZJ_CMD_AWK}"
+            tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}' | \
+                awk -F'\t' -v indent="${_FZJ_IN}${_FZJ_IN}" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '{
+                    agent = ($14 == "1" || $21 != "")
+                    # Recent block: a shell command that finished within the recent
+                    # window gets a flat row at the very top (sort group 0), failures
+                    # first, then newest. The pane keeps its normal row below too.
+                    if (recent > 0 && !agent && $17 != "1" && $18 ~ /^[0-9]+$/ && $20 ~ /^[0-9]+$/ && now - $20 <= recent) {
+                        failed = ($18 != 0)
+                        mark = failed ? "\033[38;2;" ec "m✗\033[0m" : "\033[38;2;" hc "m✓\033[0m"
+                        where =$2 " " sep " " $6 " " sep " " (($15 != "") ? $15 : basename($10))
+                        detail = failed ? "exit " $18 : "ok"
+                        printf "0:%d:%010d %s %s %s \033[2m%s · ran %s · %s ago\033[0m\n", !failed, 9999999999 - $20, $5, mark, where, detail, fzj_age($19), fzj_age(now - $20)
+                    }
+                    if ($7 <= 1) next
                     ts = 9999999999 - $1
                     b = ($5==cur) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""
                     act = ($9=="1") ? " \033[38;2;" ac "m●\033[0m" : ""
@@ -169,8 +217,9 @@ function select_pane() {
                     # A pane running an agent is identified by its ticket; otherwise keep the
                     # existing custom pane name, then the running command.
                     label = $2 " " sep " " (($14=="1" && $16!="") ? $16 : (($15 != "") ? $15 : $8))
-                    printf "%010d:%s:%05d:%05d:2 %s %s%s %s%s%s%s\n", ts, $12, $3, $4, $5, b, row_icon, label, r, act, rsn
-                }'
+                    cmd = cmd_state($17, $18, $19, $20, agent)
+                    printf "1:%010d:%s:%05d:%05d:2 %s %s%s %s%s%s%s%s\n", ts, $12, $3, $4, $5, b, row_icon, label, r, act, rsn, cmd
+                }'"${_FZJ_CMD_AWK}"
         } | sort | cut -d' ' -f2-
     }
     # Export get_tmux_option too: the reload() bindings run _fzj_list in a fresh
