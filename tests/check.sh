@@ -339,8 +339,8 @@ summary_row="$(_cmd_row 1 1 0 '' 0 '' 'claude-1')$(printf '\tfix PR cache\t#42 �
 
 rm -f "${window_awk}"
 
-# Recent block, end to end through a real tmux 3.8 server: a finished command
-# gets a flat row at the top of the all view.
+# Shell command results remain inside the session hierarchy, without duplicate
+# command shortcuts above it. Exercise both split and single-pane windows.
 if command -v tmux >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
     tmux_version="$(tmux -V | awk '{print $2}')"
     tmux_version="${tmux_version#next-}"
@@ -362,26 +362,36 @@ if command -v tmux >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
             ./select_pane.sh --test >/dev/null
         plain_list="$(sed 's/\x1b\[[0-9;]*m//g' "${recent_list}")"
         first_line="$(head -1 <<< "${plain_list}")"
-        second_line="$(sed -n 2p <<< "${plain_list}")"
-        [[ "${first_line}" == *"✗ recent / "*"exit 1"*"ago" ]] || {
-            printf 'failed command should lead the recent block\n%s\n' "${plain_list}" >&2
+        [[ "${first_line}" == '$'* ]] || {
+            printf 'session header should precede command results\n%s\n' "${plain_list}" >&2
             exit 1
         }
-        [[ "${second_line}" == *"✓ recent / "*"ok"*"ago" ]] || {
-            printf 'successful command should follow failures in the recent block\n%s\n' "${plain_list}" >&2
-            exit 1
-        }
+        test "$(wc -l < "${recent_list}" | tr -d ' ')" = 4
+        test "$(grep -c '^%' "${recent_list}")" = 2
         grep -q '✗ 1$' <<< "${plain_list}" || {
             printf 'the failed pane row should carry its exit status\n%s\n' "${plain_list}" >&2
+            exit 1
+        }
+        grep -q '✓$' <<< "${plain_list}" || {
+            printf 'successful pane should carry its check inside the session\n%s\n' "${plain_list}" >&2
             exit 1
         }
         "${recent_dir}/tmux" set-option -g @fzf_pane_switch_recent-seconds 0
         FZJ_LIST_CAPTURE="${recent_list}" PATH="${recent_dir}:${PATH}" TMUX="${recent_sock},0,0" \
             ./select_pane.sh --test >/dev/null
-        if grep -q ' ago' "${recent_list}"; then
-            printf 'recent-seconds 0 should disable the recent block\n' >&2
+        plain_list="$(sed 's/\x1b\[[0-9;]*m//g' "${recent_list}")"
+        if grep -q '✓$' <<< "${plain_list}"; then
+            printf 'recent-seconds 0 should hide success checks\n' >&2
             exit 1
         fi
+        grep -q '✗ 1$' <<< "${plain_list}"
+        test "$(wc -l < "${recent_list}" | tr -d ' ')" = 4
+        "${recent_dir}/tmux" kill-pane -t recent:0.1
+        FZJ_LIST_CAPTURE="${recent_list}" PATH="${recent_dir}:${PATH}" TMUX="${recent_sock},0,0" \
+            ./select_pane.sh --test >/dev/null
+        plain_list="$(sed 's/\x1b\[[0-9;]*m//g' "${recent_list}")"
+        test "$(wc -l < "${recent_list}" | tr -d ' ')" = 2
+        grep -q '^@.*✗ 1$' <<< "${plain_list}"
         "${recent_dir}/tmux" kill-server
         rm -rf "${recent_dir}"
     fi

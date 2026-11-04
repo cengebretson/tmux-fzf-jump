@@ -22,9 +22,9 @@ default_attention_icon_blocked=''
 default_attention_icon_review='󰛨'
 default_attention_icon_done=''
 default_attention_icon_working='󰚩'
-# Shell command state (tmux 3.8 OSC 133). Finished commands stay in the
-# "recent" block at the top of the all view for this many seconds; 0 disables
-# the block. The error color marks a failed command's exit status.
+# Shell command state (tmux 3.8 OSC 133). Successful commands keep their check
+# on the pane/window row for this many seconds; 0 hides success checks.
+# The error color marks a failed command's exit status.
 default_recent_seconds='600'
 default_error_color='243;139;168'
 

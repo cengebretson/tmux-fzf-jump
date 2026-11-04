@@ -97,7 +97,7 @@ All options are set in `~/.tmux.conf`. Quick reference:
 | `@fzf_pane_switch_highlight-color` | `166;227;161` | RGB color for the current item highlight |
 | `@fzf_pane_switch_activity-color` | `249;226;175` | RGB color for the activity indicator `●` |
 | `@fzf_pane_switch_exclude-sessions` | (empty) | Hide sessions whose name matches this glob (e.g. `phone-*`); empty shows all. Useful for grouped/mirror sessions that would otherwise duplicate every window and pane. |
-| `@fzf_pane_switch_recent-seconds` | `600` | tmux 3.8+: how long a finished shell command stays in the recent block at the top of the all view (failures first, then newest). `0` disables the block. Needs a shell that emits OSC 133, such as fish 4+. |
+| `@fzf_pane_switch_recent-seconds` | `600` | tmux 3.8+: how long a successful shell command shows a check on its pane/window row. `0` hides success checks; failures retain their exit status. Needs a shell that emits OSC 133, such as fish 4+. |
 
 ### Key binding
 
@@ -238,9 +238,8 @@ pane's shell command is doing:
 
 Single-pane windows carry their pane's state on the window row. Panes owned
 by an agent (tmux-attention) are skipped, since the agent icon already covers
-them. Commands that finished recently also get a flat row at the top of the
-all view, failures first, so a broken build or test run is the first thing you
-see. Older tmux versions report no command state, so nothing changes there.
+them. Command results stay on their window or pane row inside the session tree.
+Older tmux versions report no command state, so nothing changes there.
 
 With tmux-attention 0.15+, rows also carry the agent's summary phrase (dim
 italic, from `tmux-attention summary set`) and, on window rows, the branch PR

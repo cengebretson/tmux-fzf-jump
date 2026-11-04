@@ -17,16 +17,10 @@ source "${_FZJ_DIR}/defaults.sh"
 # their agent icon already says more than "a command has run for 3h".
 #
 # fzj_age(delta) formats a non-negative second count as 42s, 5m, 3h or 2d, and
-# basename(path) returns the last path component, and
 # agent_details(summary, pr) renders tmux-attention's agent summary phrase
 # (dim italic) and branch PR status (dim) after a row label.
 # Defined at file scope (not inside select_pane) so tests can extract it.
 _FZJ_CMD_AWK_SRC='
-function basename(path) {
-    sub(/\/+$/, "", path)
-    sub(/.*\//, "", path)
-    return path
-}
 function fzj_age(delta) {
     if (delta < 0) delta = 0
     if (delta < 60) return delta "s"
@@ -203,16 +197,6 @@ function select_pane() {
             tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}' | \
                 awk -F'\t' -v indent="${_FZJ_IN}${_FZJ_IN}" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '{
                     agent = ($14 == "1" || $21 != "")
-                    # Recent block: a shell command that finished within the recent
-                    # window gets a flat row at the very top (sort group 0), failures
-                    # first, then newest. The pane keeps its normal row below too.
-                    if (recent > 0 && !agent && $17 != "1" && $18 ~ /^[0-9]+$/ && $20 ~ /^[0-9]+$/ && now - $20 <= recent) {
-                        failed = ($18 != 0)
-                        mark = failed ? "\033[38;2;" ec "m✗\033[0m" : "\033[38;2;" hc "m✓\033[0m"
-                        where =$2 " " sep " " $6 " " sep " " (($15 != "") ? $15 : basename($10))
-                        detail = failed ? "exit " $18 : "ok"
-                        printf "0:%d:%010d %s %s %s \033[2m%s · ran %s · %s ago\033[0m\n", !failed, 9999999999 - $20, $5, mark, where, detail, fzj_age($19), fzj_age(now - $20)
-                    }
                     if ($7 <= 1) next
                     ts = 9999999999 - $1
                     b = ($5==cur) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""

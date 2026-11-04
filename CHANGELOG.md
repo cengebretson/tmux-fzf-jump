@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep shell command results on their window/pane row inside the session tree.
+  Remove duplicate recent-command shortcuts above the sessions, which looked
+  like orphaned fish sessions.
+
 ## [2.11.0] - 2026-11-03
 
 ### Added
