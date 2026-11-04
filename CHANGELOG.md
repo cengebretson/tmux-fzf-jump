@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-11-03
+
 ### Fixed
 
 - Keep shell command results on their window/pane row inside the session tree.
@@ -276,7 +278,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Baseline release of the fzf-based session/window/pane switcher.
 
-[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.1...HEAD
+[2.11.1]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.2...v2.10.0
 [2.9.2]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.9.1...v2.9.2
