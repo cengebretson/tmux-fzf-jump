@@ -219,11 +219,19 @@ if command -v tmux >/dev/null 2>&1; then
         FZJ_LIST_CAPTURE="${attention_list_capture}" FZJ_ARGS_CAPTURE="${attention_args_capture}" \
             PATH="${shim_dir}:${PATH}" ./select_pane.sh --view attention --test >/dev/null
         grep -Fq "${pane_id} " "${attention_list_capture}"
+        mirror_id="$(tmux -S "${socket_path}" new-session -d -P -F '#{session_id}' -s mirror -t renamed-session)"
+        FZJ_LIST_CAPTURE="${attention_list_capture}" PATH="${shim_dir}:${PATH}" ./select_pane.sh --view attention --test >/dev/null
+        for sid in "${session_id}" "${mirror_id}"; do
+            qualified="${sid}:0.${pane_id}"
+            grep -Fq "${qualified} " "${attention_list_capture}"
+            test "$(tmux -S "${socket_path}" display-message -p -t "${qualified}" '#{session_id}')" = "${sid}"
+        done
+        tmux -S "${socket_path}" kill-session -t mirror
         grep -Fq "${default_attention_icon_done}" "${attention_list_capture}"
         grep -Fq '[done]' "${attention_list_capture}"
         grep -q 'renamed-session / renamed-window / named-pane' "${attention_list_capture}"
         grep -q 'task_complete' "${attention_list_capture}"
-        if grep -Eq '^[$@]' "${attention_list_capture}"; then
+        if grep -Evq '^\$[0-9]+:[0-9]+\.%[0-9]+ ' "${attention_list_capture}"; then
             printf "attention view should contain pane targets only\n" >&2
             exit 1
         fi
@@ -367,7 +375,7 @@ if command -v tmux >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
             exit 1
         }
         test "$(wc -l < "${recent_list}" | tr -d ' ')" = 4
-        test "$(grep -c '^%' "${recent_list}")" = 2
+        test "$(grep -Ec '^\$[0-9]+:[0-9]+\.%' "${recent_list}")" = 2
         grep -q '✗ 1$' <<< "${plain_list}" || {
             printf 'the failed pane row should carry its exit status\n%s\n' "${plain_list}" >&2
             exit 1
@@ -391,7 +399,7 @@ if command -v tmux >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
             ./select_pane.sh --test >/dev/null
         plain_list="$(sed 's/\x1b\[[0-9;]*m//g' "${recent_list}")"
         test "$(wc -l < "${recent_list}" | tr -d ' ')" = 2
-        grep -q '^@.*✗ 1$' <<< "${plain_list}"
+        grep -q '^\$[0-9]*:@.*✗ 1$' <<< "${plain_list}"
         "${recent_dir}/tmux" kill-server
         rm -rf "${recent_dir}"
     fi

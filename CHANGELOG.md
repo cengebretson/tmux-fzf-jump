@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the selected session when jumping to linked windows or panes.
+
 ## [2.11.1] - 2026-11-03
 
 ### Fixed

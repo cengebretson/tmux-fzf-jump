@@ -158,7 +158,7 @@ function select_pane() {
                         age = marker_age(updated)
                         age_text = (age != "") ? " \033[2m" age "\033[0m" : ""
                         cmd = cmd_state($12, $13, $14, $15, $16 != "")
-                        printf "%d:%010d:%s:%05d:%05d %s %s%s [%s] %s%s%s%s%s%s\n", priority, newest, $8, $2, $3, $4, b, row_icon, $7, label, r, agent_details($17, ""), rsn, age_text, cmd
+                        printf "%d:%010d:%s:%05d:%05d %s %s%s [%s] %s%s%s%s%s%s\n", priority, newest, $8, $2, $3, $8 ":" $2 "." $4, b, row_icon, $7, label, r, agent_details($17, ""), rsn, age_text, cmd
                     }' | sort | cut -d' ' -f2-
             return
         fi
@@ -192,7 +192,7 @@ function select_pane() {
                     # A single-pane window has no pane row, so it carries the command
                     # state of that pane (pane formats resolve to the active pane).
                     cmd = ($6 == "1") ? cmd_state($13, $14, $15, $16, $12 == "1" || $17 != "") : ""
-                    printf "1:%010d:%s:%05d:00000:1 %s %s%s %s %s %s%s%s%s%s%s\n", ts, $10, $3, $4, b, row_icon, $2, sep, wlbl, r, agent_details($18, $19), act, rsn, cmd
+                    printf "1:%010d:%s:%05d:00000:1 %s %s%s %s %s %s%s%s%s%s%s\n", ts, $10, $3, $10 ":" $4, b, row_icon, $2, sep, wlbl, r, agent_details($18, $19), act, rsn, cmd
                 }'"${_FZJ_CMD_AWK}"
             tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}' | \
                 awk -F'\t' -v indent="${_FZJ_IN}${_FZJ_IN}" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '{
@@ -210,7 +210,7 @@ function select_pane() {
                     # existing custom pane name, then the running command.
                     label = $2 " " sep " " (($14=="1" && $16!="") ? $16 : (($15 != "") ? $15 : $8))
                     cmd = cmd_state($17, $18, $19, $20, agent)
-                    printf "1:%010d:%s:%05d:%05d:2 %s %s%s %s%s%s%s%s%s\n", ts, $12, $3, $4, $5, b, row_icon, label, r, agent_details($22, ""), act, rsn, cmd
+                    printf "1:%010d:%s:%05d:%05d:2 %s %s%s %s%s%s%s%s%s\n", ts, $12, $3, $4, $12 ":" $3 "." $5, b, row_icon, label, r, agent_details($22, ""), act, rsn, cmd
                 }'"${_FZJ_CMD_AWK}"
         } | sort | cut -d' ' -f2-
     }
@@ -258,11 +258,11 @@ function select_pane() {
 
     target="${pane%% *}"
 
-    case "${target}" in
-        \$*|@*)
+    case "$(target_type "${target}")" in
+        session|window)
             tmux switch-client -t "${target}"
             ;;
-        %*)
+        pane)
             # switch-client moves to the pane's session; select-window and
             # select-pane ensure focus lands on that exact pane.
             tmux switch-client -t "${target}"
@@ -280,6 +280,8 @@ function select_pane() {
 function target_type() {
     local target="${1}"
     case "${target}" in
+        \$*:*.*) printf "pane\n" ;;
+        \$*:*) printf "window\n" ;;
         \$*) printf "session\n" ;;
         %*) printf "pane\n" ;;
         @*) printf "window\n" ;;
