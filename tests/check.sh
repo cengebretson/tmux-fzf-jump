@@ -44,19 +44,19 @@ printf 'all\n' > "${view_state}"
 toggle_output="$(./select_pane.sh --toggle-view "${view_state}" true)"
 test "$(<"${view_state}")" = "attention"
 grep -q '^change-header(.*+reload(bash -c _fzj_list)$' <<< "${toggle_output}"
-grep -q 'change-list-label( Pending )' <<< "${toggle_output}"
+grep -q 'change-list-label( Needs attention )' <<< "${toggle_output}"
 toggle_output="$(./select_pane.sh --toggle-view "${view_state}" false)"
 test "$(<"${view_state}")" = "all"
 if grep -q 'change-list-label' <<< "${toggle_output}"; then
     printf "legacy fzf toggle should not emit a list-label action\n" >&2
     exit 1
 fi
-for label in Pending Snoozed Recent Pending; do
+for label in Pending Active Snoozed Recent Pending; do
     toggle_output="$(./select_pane.sh --toggle-view "$view_state" true inbox)"
     grep -Fq $'\033[1;7m '"$label"$' \033[0m' <<< "$toggle_output"
 done
 compact="$(_FZJ_NARROW=true ./select_pane.sh --toggle-view "$view_state" false inbox)"
-grep -Fq ' Snoozed ' <<< "$compact"
+grep -Fq ' Active ' <<< "$compact"
 rm -f "$view_state"
 
 fixture_output="$(./select_pane.sh --fixture)"
@@ -242,7 +242,7 @@ if command -v tmux >/dev/null 2>&1; then
             exit 1
         fi
         grep -q 'ctrl-a:transform' "${attention_args_capture}"
-        grep -q -- '--list-label= Pending ' "${attention_args_capture}"
+        grep -q -- '--list-label= Needs attention ' "${attention_args_capture}"
 
         grep -q 'ctrl-g:execute-silent' "$attention_args_capture"
         grep -q 'ctrl-s:execute' "$attention_args_capture"
@@ -259,6 +259,23 @@ if command -v tmux >/dev/null 2>&1; then
         grep -Fq "$pane_id - " "$attention_list_capture"
         grep -Fq old-review "$attention_list_capture"
         tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_snooze_until
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_attention
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_context_active 1
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_context_project agent-project
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_summary "test task"
+        tmux -S "$socket_path" set-option -g @tmux_attention_icon_working custom-working
+        FZJ_LIST_CAPTURE="$attention_list_capture" FZJ_ARGS_CAPTURE="$attention_args_capture" \
+            PATH="$shim_dir:$PATH" ./select_pane.sh --view attention
+        grep -Fq -- '--list-label= Live agents ' "$attention_args_capture"
+        grep -Fq 'custom-working working' "$attention_list_capture"
+        grep -Fq 'agent-project  test task' "$attention_list_capture"
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_context_active
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_owner demo
+        FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view active
+        grep -Fq 'idle' "$attention_list_capture"
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_owner
+        FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view active
+        test ! -s "$attention_list_capture"
 
         printf 'created-session\n' | PATH="${shim_dir}:${PATH}" ./select_pane.sh --action new "${session_id}" >/dev/null
         tmux -S "${socket_path}" has-session -t created-session

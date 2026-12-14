@@ -53,14 +53,15 @@ Switch to any tmux session, window, or pane using fzf. The list is grouped hiera
 
 ## Usage
 
-Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuzzy-search, use arrow keys to navigate, and press Enter to switch. Run `select_pane.sh --view attention` to open directly in the attention-only view.
+Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuzzy-search, use arrow keys to navigate, and press Enter to switch. Run `select_pane.sh --view attention` to open the inbox. It starts on Pending when there are requests and switches to Active on entry if only tracked agents are present.
 
 ### In-picker key bindings
 
 | Key | Action |
 |---|---|
 | `ctrl-a` | Toggle between the complete hierarchy and panes needing attention |
-| `Tab` | Cycle through pending, snoozed, and recently cleared panes |
+| `Tab` / `Shift-Tab` | Move forward or back through Pending, Active, Snoozed and Recent |
+| `Ctrl-T` | Jump directly to Active |
 | `ctrl-g` | Acknowledge the selected pending or snoozed marker |
 | `ctrl-s` | Snooze for 5, 15, 30, or 60 minutes |
 | `ctrl-y` | Switch between attention history and terminal output |
@@ -73,7 +74,12 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 
 Renaming a pane sets its tmux pane title (visible in pane borders when enabled); pane titles are not shown in the picker list itself.
 
-The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. The header highlights the selected view. The preview label shows History or Terminal. The picker stays open when the queue is empty so you can still reach Recent and Snoozed. Toggling with `ctrl-a` preserves the current search query.
+The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. The header highlights the selected view. The preview label identifies the current mode. The picker stays open when the queue is empty so you can still reach Recent and Snoozed. Toggling with `ctrl-a` preserves the current search query.
+
+Active lists panes with an active turn or a claimed agent, including single-pane windows.
+Working turns come first. A claimed pane between turns appears as idle.
+The Details preview shows the task, project, pane and current activity.
+Use `--view active` to open this view directly.
 
 With `tmux-attention` on PATH, inbox previews show the selected pane’s history
 and use its configured state icons. Recent shows the last clear per open pane,

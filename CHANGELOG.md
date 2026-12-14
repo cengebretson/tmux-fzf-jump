@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Browse tracked agents with Ctrl-T, see task details, and open Active automatically when Pending is empty.
+
 - Highlight the current inbox view and label the history and terminal previews.
 
 - Browse pending, snoozed and recently cleared markers with history previews, acknowledgement and timed refresh.
