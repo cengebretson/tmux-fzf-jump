@@ -49,10 +49,14 @@ function select_pane() {
     local narrow_client=false preview_starts_hidden=false input_hidden=false
     local initial_view="${12:-all}" list_label
 
-    preview_pane="${1}"
-    preview_min_width="${2}"
-    list_label=' Tmux '
-    [[ "${initial_view}" = 'attention' ]] && list_label=' Attention '
+    preview_pane="$1"
+    preview_min_width="$2"
+    case "$initial_view" in
+        attention) list_label=' Attention ' ;;
+        snoozed) list_label=' Snoozed ' ;;
+        recent) list_label=' Recently cleared ' ;;
+        all) list_label=' Tmux ' ;;
+    esac
 
     if [[ "${preview_min_width}" =~ ^[0-9]+$ && "${preview_min_width}" -gt 0 ]]; then
         client_width="$(tmux display-message -p '#{client_width}')"
@@ -63,7 +67,8 @@ function select_pane() {
     fi
 
     local -a fzf_args
-    fzf_args=(--exit-0 --reverse --ansi --tmux "${3}" --with-nth=2..)
+    # Keep the target and marker generation available to actions but hidden from search.
+    fzf_args=(--reverse --ansi --tmux "${3}" --with-nth=3..)
 
     fzf_version=$(fzf --version | awk '{print $1}')
 
@@ -96,7 +101,7 @@ function select_pane() {
         preview_window="${4}"
         [[ "${preview_starts_hidden}" = true ]] && preview_window+=",hidden"
         fzf_args+=(
-            --preview "tmux capture-pane -ep -S -\${FZF_PREVIEW_LINES:-30} -t {1} | awk \"{a[NR]=\\\$0} END{for(i=NR;i>0;i--) if(a[i]~/[^ \\t]/){for(j=1;j<=i;j++) print a[j]; exit}}\" | tail -n \${FZF_PREVIEW_LINES:-30}"
+            --preview "$(shell_quote "$_FZJ_DIR/select_pane.sh") --preview-row {1}"
             --preview-window="${preview_window}"
         )
     fi
@@ -135,19 +140,30 @@ function select_pane() {
         local -a excl=()
         [ -n "${excl_pat}" ] && excl=(-f "#{?#{m:${excl_pat},#{session_name}},0,1}")
 
-        if [[ "${view}" = 'attention' ]]; then
+        if [[ "$view" != all ]]; then
             # Attention is pane-scoped, so this view intentionally flattens the
             # hierarchy and includes marked panes even in single-pane windows.
             # Sort by tmux-attention's priority, then newest marker first.
-            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}' | \
-                awk -F'\t' -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '
+            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}\t#{@agent_pane_attention_id}\t#{@agent_pane_snooze_until}\t#{@agent_last_clear}' | \
+                awk -F'\t' -v view="$view" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '
                     function marker_age(updated) {
                         if (updated !~ /^[0-9]+$/ || updated == 0) return ""
                         return fzj_age(now - updated)
                     }'"${_FZJ_CMD_AWK}"'
+                    {
+                        id = ($18 ~ /^[0-9a-f]+$/) ? $18 : "-"
+                        if (view == "recent") {
+                            if (!$20) next
+                            $11=$20
+                            $7=$21
+                            $9=$22
+                            id="-"
+                        } else if ((view == "snoozed") != ($19 != "")) next
+                    }
                     $7=="input" || $7=="blocked" || $7=="review" || $7=="done" {
                         priority = ($7=="input") ? 0 : (($7=="blocked") ? 1 : (($7=="review") ? 2 : 3))
                         updated = ($11 ~ /^[0-9]+$/) ? $11 : 0
+                        if (view == "recent") priority = 0
                         newest = 9999999999 - updated
                         b = ($4==cur) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""
                         state_icon = ($7=="input") ? ai : (($7=="blocked") ? ab : (($7=="review") ? ar : ad))
@@ -156,9 +172,10 @@ function select_pane() {
                         label = $1 " " sep " " $5 " " sep " " (($10 != "") ? $10 : $6)
                         rsn = ($9 != "") ? " \033[2m(" $9 ")\033[0m" : ""
                         age = marker_age(updated)
+                        if (view == "snoozed") age = "in " int(($19 > now ? $19-now+59 : 0)/60) "m"
                         age_text = (age != "") ? " \033[2m" age "\033[0m" : ""
                         cmd = cmd_state($12, $13, $14, $15, $16 != "")
-                        printf "%d:%010d:%s:%05d:%05d %s %s%s [%s] %s%s%s%s%s%s\n", priority, newest, $8, $2, $3, $8 ":" $2 "." $4, b, row_icon, $7, label, r, agent_details($17, ""), rsn, age_text, cmd
+                        printf "%d:%010d:%s:%05d:%05d %s %s %s%s [%s] %s%s%s%s%s%s\n", priority, newest, $8, $2, $3, $8 ":" $2 "." $4, id, b, row_icon, $7, label, r, agent_details($17, ""), rsn, age_text, cmd
                     }' | sort | cut -d' ' -f2-
             return
         fi
@@ -194,7 +211,7 @@ function select_pane() {
                     cmd = ($6 == "1") ? cmd_state($13, $14, $15, $16, $12 == "1" || $17 != "") : ""
                     printf "1:%010d:%s:%05d:00000:1 %s %s%s %s %s %s%s%s%s%s%s\n", ts, $10, $3, $10 ":" $4, b, row_icon, $2, sep, wlbl, r, agent_details($18, $19), act, rsn, cmd
                 }'"${_FZJ_CMD_AWK}"
-            tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}' | \
+            tmux list-panes -a "${excl[@]}" -F $'#{session_last_attached}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{window_panes}\t#{pane_current_command}\t#{pane_unseen_changes}\t#{pane_current_path}\t#{?@agent_pane_snooze_until,,#{@agent_pane_attention}}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@agent_pane_context_active}\t#{@pane_name}\t#{@agent_pane_context_project}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}' | \
                 awk -F'\t' -v indent="${_FZJ_IN}${_FZJ_IN}" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v aw="${_FZJ_AW}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '{
                     agent = ($14 == "1" || $21 != "")
                     if ($7 <= 1) next
@@ -212,31 +229,47 @@ function select_pane() {
                     cmd = cmd_state($17, $18, $19, $20, agent)
                     printf "1:%010d:%s:%05d:%05d:2 %s %s%s %s%s%s%s%s%s\n", ts, $12, $3, $4, $12 ":" $3 "." $5, b, row_icon, label, r, agent_details($22, ""), act, rsn, cmd
                 }'"${_FZJ_CMD_AWK}"
-        } | sort | cut -d' ' -f2-
+        } | sort | cut -d' ' -f2- | sed 's/ / - /'
     }
     # Export get_tmux_option too: the reload() bindings run _fzj_list in a fresh
     # bash, which otherwise lacks it and silently drops the session-exclusion
     # filter after any kill/rename/new/detach action.
     export -f _fzj_list get_tmux_option
 
-    local full_hdr='  ctrl-a : all / attention\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p : toggle preview\n  ?      : close'
+    local full_hdr='  ctrl-a : all / attention\n  tab    : pending / snoozed / recent\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p : toggle preview\n  ?      : close'
     local short_hdr=''
     [[ "${has_border_styling}" = false ]] && short_hdr='  ctrl-a: view  ctrl-p: preview  ?: help'
     local _help_state _view_state
-    _help_state=$(mktemp)
-    _view_state=$(mktemp)
+    local picker_dir
+    picker_dir=$(mktemp -d) || return 1
+    _help_state="$picker_dir/help"
+    _view_state="$picker_dir/view"
+    touch "$_help_state"
     printf '%s\n' "${initial_view}" > "${_view_state}"
     export _FZJ_VIEW_FILE="${_view_state}"
-    # shellcheck disable=SC2064  # bake the path in now; the var is local
-    trap "rm -f '${_help_state}' '${_view_state}'" EXIT INT TERM
+    export _FZJ_PREVIEW_FILE="$_view_state.preview"
+    export _FZJ_PICKER_DIR="$picker_dir"
+    trap 'rm -f "$_FZJ_PICKER_DIR/help" "$_FZJ_VIEW_FILE" "$_FZJ_PREVIEW_FILE"; rmdir "$_FZJ_PICKER_DIR"' EXIT
     local action_cmd toggle_cmd
     action_cmd="$(shell_quote "${BASH_SOURCE[0]}") --action"
     toggle_cmd="$(shell_quote "${BASH_SOURCE[0]}") --toggle-view $(shell_quote "${_view_state}") $(shell_quote "${has_border_styling}")"
 
+    if [[ "$initial_view" != all && "$narrow_client" == false ]]; then
+        short_hdr='Tab views   ^G ack   ^S snooze   ^Y history/pane   ? help'
+    fi
+    local inbox_cmd
+    inbox_cmd="$(shell_quote "$_FZJ_DIR/select_pane.sh") --inbox"
+    if fzf_at_least '0.75.0'; then
+        fzf_args+=(--track --id-nth=1 --bind "every(3):transform($inbox_cmd refresh)")
+    fi
     [[ -n "${short_hdr}" ]] && fzf_args+=(--header "${short_hdr}")
     fzf_args+=(
         --bind "?:transform(if [ \"\$(cat '${_help_state}')\" = 1 ]; then echo 0 > '${_help_state}'; echo 'change-header(${short_hdr})'; else echo 1 > '${_help_state}'; echo 'change-header(${full_hdr})'; fi)"
-        --bind "ctrl-a:transform(${toggle_cmd})"
+        --bind "ctrl-a:transform($toggle_cmd)"
+        --bind "tab:transform($toggle_cmd inbox)"
+        --bind "ctrl-y:execute-silent($inbox_cmd preview)+refresh-preview"
+        --bind "ctrl-g:execute-silent($inbox_cmd ack {1} {2})+reload(bash -c _fzj_list)"
+        --bind "ctrl-s:execute($inbox_cmd snooze {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-x:execute(${action_cmd} kill {1})+reload(bash -c _fzj_list)"
         --bind "ctrl-r:execute(${action_cmd} rename {1})+reload(bash -c _fzj_list)"
         --bind "ctrl-n:execute(${action_cmd} new {1})+reload(bash -c _fzj_list)"
@@ -246,14 +279,9 @@ function select_pane() {
 
     local initial_list
     initial_list="$(_fzj_list)"
-    if [[ "${initial_view}" = 'attention' && -z "${initial_list}" ]]; then
-        tmux display-message 'No agents need attention'
-        return 0
-    fi
-
     pane=$(
-        printf '%s\n' "${initial_list}" |
-        SHELL=/bin/sh fzf "${fzf_args[@]}"
+        if [[ -n "$initial_list" ]]; then printf '%s\n' "$initial_list"; fi |
+        SHELL="$BASH" fzf "${fzf_args[@]}"
     )
 
     target="${pane%% *}"
@@ -345,7 +373,7 @@ function action_rename() {
 
 function action_new() {
     local target="${1}"
-    local session_name window_target new_name
+    local session_name new_name
 
     case "$(target_type "${target}")" in
         session)
@@ -354,8 +382,7 @@ function action_new() {
             [[ -n "${new_name}" ]] && tmux new-session -d -s "${new_name}"
             ;;
         pane)
-            window_target=$(tmux display-message -p -t "${target}" '#{session_name}:#{window_index}')
-            tmux split-window -t "${window_target}" -d
+            tmux split-window -t "${target}" -d
             ;;
         window)
             session_name=$(tmux display-message -p -t "${target}" '#{session_name}')
@@ -394,7 +421,7 @@ function usage() {
     cat <<EOF
 Usage:
   ${0##*/} [--version|--fixture|--fixture-fzf|--test]
-  ${0##*/} [--view all|attention] [--test]
+  ${0##*/} [--view all|attention|snoozed|recent] [--test]
   ${0##*/} --action <kill|rename|new|detach> <target>
   ${0##*/} <preview-pane> <preview-min-width> <fzf-window-position> <preview-window-position> <session-icon> <window-icon> <pane-icon> <indent> <separator> <highlight-color> <activity-color>
 
@@ -408,12 +435,15 @@ function print_toggle_view_action() {
 
     [[ -f "${state_file}" && ! -L "${state_file}" ]] || return 1
     current_view="$(<"${state_file}")"
-    case "${current_view}" in
-        all)
+    case "$current_view:${3:-}" in
+        attention:inbox) next_view=snoozed; next_label=' Snoozed ' ;;
+        snoozed:inbox) next_view=recent; next_label=' Recently cleared ' ;;
+        recent:inbox) next_view=attention; next_label=' Attention ' ;;
+        all:*)
             next_view='attention'
             next_label=' Attention '
             ;;
-        attention)
+        attention:*|snoozed:*|recent:*)
             next_view='all'
             next_label=' Tmux '
             ;;
@@ -498,15 +528,67 @@ if [[ "${1:-}" == '--fixture-fzf' ]]; then
 fi
 
 if [[ "${1:-}" == '--toggle-view' ]]; then
-    if [[ $# -ne 3 ]]; then
+    if [[ $# -ne 3 && $# -ne 4 ]]; then
         usage >&2
         exit 2
     fi
-    print_toggle_view_action "${2}" "${3}"
+    print_toggle_view_action "$2" "$3" "${4:-}"
     exit
 fi
 
 command -v tmux >/dev/null 2>&1 || { echo "tmux not found"; exit 1; }
+
+if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
+    view="$(cat "$_FZJ_VIEW_FILE")" || exit 1
+    history=false
+    [[ "$view" != all ]] && history=true
+    if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
+        if [[ "$history" == true ]]; then history=false; else history=true; fi
+    fi
+    if [[ "$1" == --preview-row ]]; then
+        if [[ "$history" == true && "$2" == *%* ]] && command -v tmux-attention >/dev/null; then
+            tmux-attention why --target "$2" && exit 0
+        fi
+        lines="${FZF_PREVIEW_LINES:-30}"
+        tmux capture-pane -ep -S "-$lines" -t "$2" |
+            awk '{a[NR]=$0; if ($0 ~ /[^ \t]/) last=NR} END {for(i=1;i<=last;i++) print a[i]}' |
+            tail -n "$lines"
+        exit
+    fi
+    case "$2" in
+        refresh)
+            # Only refresh inbox views while the picker is open.
+            [[ "$view" == all ]] || echo 'reload-sync(bash -c _fzj_list)'
+            ;;
+        preview)
+            if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
+                rm -f "$_FZJ_PREVIEW_FILE"
+            else
+                touch "$_FZJ_PREVIEW_FILE"
+            fi
+            ;;
+        ack|snooze)
+            [[ "$view" == attention || "$view" == snoozed ]] || exit 0
+            [[ "$4" =~ ^[0-9a-f]+$ && "$3" == *%* ]] || exit 0
+            args=("$2" --target "$3" --marker-id "$4")
+            if [[ "$2" == snooze ]]; then
+                printf 'Snooze   1) 5m   2) 15m   3) 30m   4) 1h   Esc) cancel  '
+                read -rsn1 choice || exit 0
+                case "$choice" in
+                    1) minutes=5 ;;
+                    2) minutes=15 ;;
+                    3) minutes=30 ;;
+                    4) minutes=60 ;;
+                    *) exit 0 ;;
+                esac
+                args+=(--minutes "$minutes")
+            fi
+            TMUX_ATTENTION_OWNER='' tmux-attention "${args[@]}" ||
+                tmux display-message 'Attention action failed. Check tmux-attention version.'
+            ;;
+    esac
+    exit 0
+fi
 
 if [[ "${1:-}" == '--action' ]]; then
     if [[ $# -ne 3 ]]; then
@@ -533,7 +615,7 @@ elif [[ "${1:-}" == --view=* ]]; then
 fi
 
 case "${initial_view}" in
-    all|attention) ;;
+    all|attention|snoozed|recent) ;;
     *)
         printf 'Unknown picker view: %s\n' "${initial_view}" >&2
         usage >&2

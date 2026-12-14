@@ -60,6 +60,10 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 | Key | Action |
 |---|---|
 | `ctrl-a` | Toggle between the complete hierarchy and panes needing attention |
+| `Tab` | Cycle through pending, snoozed, and recently cleared panes |
+| `ctrl-g` | Acknowledge the selected pending or snoozed marker |
+| `ctrl-s` | Snooze for 5, 15, 30, or 60 minutes |
+| `ctrl-y` | Switch between attention history and terminal output |
 | `ctrl-n` | New session / window / pane (context-sensitive) |
 | `ctrl-r` | Rename selected session / window / pane |
 | `ctrl-d` | Detach all clients from selected session |
@@ -69,7 +73,15 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 
 Renaming a pane sets its tmux pane title (visible in pane borders when enabled); pane titles are not shown in the picker list itself.
 
-The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. Opening directly in this view displays `No agents need attention` instead of opening an empty popup when the queue is clear. Toggling with `ctrl-a` preserves the current search query.
+The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. The picker stays open when the queue is empty so you can still reach Recent and Snoozed. Toggling with `ctrl-a` preserves the current search query.
+
+With `tmux-attention` on PATH, inbox previews show the selected pane’s history
+and use its configured state icons. Recent shows the last clear per open pane,
+newest first. Enter jumps to that pane. Acknowledgement and snooze require
+a matching marker ID, so new requests survive actions on older rows.
+Use `--view snoozed` or `--view recent` to open those views directly.
+With fzf 0.75 or later the inbox refreshes every three seconds and tracks
+the selected target. Earlier versions refresh on actions and view changes.
 
 For example, these no-prefix bindings open the normal and attention views:
 

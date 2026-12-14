@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Browse pending, snoozed and recently cleared markers with history previews, acknowledgement and timed refresh.
+
+### Fixed
+
+- Split the highlighted pane with Ctrl-N, including inactive panes.
+
 ## [2.11.2] - 2026-12-10
 
 ### Fixed

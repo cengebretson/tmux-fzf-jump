@@ -238,26 +238,45 @@ if command -v tmux >/dev/null 2>&1; then
         grep -q 'ctrl-a:transform' "${attention_args_capture}"
         grep -q -- '--list-label= Attention ' "${attention_args_capture}"
 
+        grep -q 'ctrl-g:execute-silent' "$attention_args_capture"
+        grep -q 'ctrl-s:execute' "$attention_args_capture"
+        tmux -S "$socket_path" set-option -g @tmux_attention_icon_done custom-done
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_attention_id aabb
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_snooze_until 2000000000
+        FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view attention
+        test ! -s "$attention_list_capture"
+        FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
+        grep -Fq "$pane_id aabb " "$attention_list_capture"
+        grep -Fq custom-done "$attention_list_capture"
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_last_clear $'1700000000\treview\told-review'
+        FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view recent
+        grep -Fq "$pane_id - " "$attention_list_capture"
+        grep -Fq old-review "$attention_list_capture"
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_snooze_until
+
         printf 'created-session\n' | PATH="${shim_dir}:${PATH}" ./select_pane.sh --action new "${session_id}" >/dev/null
         tmux -S "${socket_path}" has-session -t created-session
 
         printf 'created-window\n' | PATH="${shim_dir}:${PATH}" ./select_pane.sh --action new "${window_id}" >/dev/null
-        tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep -q '^created-window$'
+        tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep '^created-window$' >/dev/null
 
+        inactive="$(tmux -S "$socket_path" split-window -hdP -F '#{pane_id}' -t "$pane_id")"
+        original_height="$(tmux -S "$socket_path" display-message -p -t "$inactive" '#{pane_height}')"
         pane_count_before="$(tmux -S "${socket_path}" list-panes -t "${window_id}" | wc -l | tr -d ' ')"
-        PATH="${shim_dir}:${PATH}" ./select_pane.sh --action new "${pane_id}" >/dev/null
+        PATH="${shim_dir}:${PATH}" ./select_pane.sh --action new "$session_id:0.$inactive" >/dev/null
+        test "$(tmux -S "$socket_path" display-message -p -t "$inactive" '#{pane_height}')" -lt "$original_height"
         pane_count_after="$(tmux -S "${socket_path}" list-panes -t "${window_id}" | wc -l | tr -d ' ')"
         test "${pane_count_after}" -gt "${pane_count_before}"
 
         tmux -S "${socket_path}" new-window -t renamed-session: -n kill-cancel -d
         kill_cancel_id="$(tmux -S "${socket_path}" display-message -p -t renamed-session:kill-cancel '#{window_id}')"
         printf 'n\n' | PATH="${shim_dir}:${PATH}" ./select_pane.sh --action kill "${kill_cancel_id}" >/dev/null
-        tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep -q '^kill-cancel$'
+        tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep '^kill-cancel$' >/dev/null
 
         tmux -S "${socket_path}" new-window -t renamed-session: -n kill-confirm -d
         kill_confirm_id="$(tmux -S "${socket_path}" display-message -p -t renamed-session:kill-confirm '#{window_id}')"
         printf 'yes\n' | PATH="${shim_dir}:${PATH}" ./select_pane.sh --action kill "${kill_confirm_id}" >/dev/null
-        if tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep -q '^kill-confirm$'; then
+        if tmux -S "${socket_path}" list-windows -t renamed-session -F '#{window_name}' | grep '^kill-confirm$' >/dev/null; then
             printf "confirmed kill should remove selected window\n" >&2
             exit 1
         fi
