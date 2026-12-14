@@ -105,7 +105,7 @@ function preview_label() {
 function select_pane() {
     local fzf_version has_border_styling=false
     local pane target preview_pane preview_min_width client_width preview_window
-    local narrow_client=false preview_starts_hidden=false input_hidden=false
+    local narrow_client=false input_hidden=false
     local initial_view="${12:-all}" list_label footer
 
     preview_pane="$1"
@@ -116,7 +116,6 @@ function select_pane() {
         client_width="$(tmux display-message -p '#{client_width}')"
         if [[ "${client_width}" =~ ^[0-9]+$ && "${client_width}" -lt "${preview_min_width}" ]]; then
             narrow_client=true
-            [[ "${preview_pane}" = 'true' ]] && preview_starts_hidden=true
         fi
     fi
 
@@ -152,8 +151,8 @@ function select_pane() {
             fzf_args+=(--list-border=top --highlight-line --pointer='▌'
                 --color='header:#89b4fa,prompt:#89b4fa,pointer:#a6e3a1,hl:#f9e2af,hl+:#f9e2af,bg+:#313244,fg+:#cdd6f4,border:#585b70,label:#b4befe,info:#a6adc8')
             if fzf_at_least '0.75.0'; then
-                footer='Tab ›   ^T agents   ^Y preview   ? help'
-                if [[ "$narrow_client" == true ]]; then footer='^T agents  ? help'; fi
+                footer='Tab ›  ^P panel  ^Y mode  ^T agents  ? help'
+                if [[ "$narrow_client" == true ]]; then footer='^P panel  ? help'; fi
                 # shellcheck disable=SC2016  # fzf provides the counts at render time
                 fzf_args+=(--footer="$footer" --info-command='printf "%s/%s" "$FZF_MATCH_COUNT" "$FZF_TOTAL_COUNT"')
             fi
@@ -167,17 +166,19 @@ function select_pane() {
     fi
     [[ "$has_border_styling" = false ]] && fzf_args+=(--preview-label="$(preview_label "$initial_view")")
 
-    if [[ "${preview_pane}" = 'true' ]]; then
-        preview_window="${4}"
-        if [[ "$initial_view" != all && "$preview_window" == "$default_fzf_preview_window_position" ]]; then
-            preview_window='right,44%,wrap'
-        fi
-        [[ "${preview_starts_hidden}" = true ]] && preview_window+=",hidden"
-        fzf_args+=(
-            --preview "$(shell_quote "$_FZJ_DIR/select_pane.sh") --preview-row {1} {q}"
-            --preview-window="${preview_window}"
-        )
+    # Keep a preview command registered even when the panel starts closed.
+    # Otherwise fzf has no pane preview for the toggle to reveal.
+    preview_window="$4"
+    if [[ "$initial_view" != all && "$preview_window" == "$default_fzf_preview_window_position" ]]; then
+        preview_window='right,44%,wrap'
     fi
+    if [[ "$preview_pane" != true || "$narrow_client" == true ]]; then
+        preview_window+=",hidden"
+    fi
+    fzf_args+=(
+        --preview "$(shell_quote "$_FZJ_DIR/select_pane.sh") --preview-row {1} {q}"
+        --preview-window="$preview_window"
+    )
 
     local session_icon="${5}" window_icon="${6}" pane_icon="${7}" indent="${8}" separator="${9}"
     local highlight_color="${10}" activity_color="${11}"
@@ -387,7 +388,7 @@ function select_pane() {
         --bind "ctrl-r:execute(${action_cmd} rename {1})+reload(bash -c _fzj_list)"
         --bind "ctrl-n:execute(${action_cmd} new {1})+reload(bash -c _fzj_list)"
         --bind "ctrl-d:execute-silent(${action_cmd} detach {1})+reload(bash -c _fzj_list)"
-        --bind 'ctrl-p:toggle-preview'
+        --bind 'ctrl-p:toggle-preview' --bind 'f2:toggle-preview'
     )
 
     pane=$(
@@ -696,7 +697,7 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
                 rm -f "$_FZJ_PICKER_DIR/help"
             else
                 touch "$_FZJ_PICKER_DIR/help"
-                printf '\n%b\n' '  ctrl-a : all / attention\n  tab    : next view   shift-tab : previous\n  ctrl-t : active agents\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p : toggle preview\n  ?      : close'
+                printf '\n%b\n' '  ctrl-a : all / attention\n  tab    : next view   shift-tab : previous\n  ctrl-t : active agents\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : details or history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p / F2 : show or hide preview panel\n  ?      : close'
             fi
             ;;
         preview)

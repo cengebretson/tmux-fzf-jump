@@ -184,6 +184,14 @@ if command -v tmux >/dev/null 2>&1; then
             exit 1
         fi
 
+        hidden_args="$shim_dir/hidden-args"
+        FZJ_TEST_CLIENT_WIDTH=170 FZJ_TEST_FZF_ARGS="$hidden_args" PATH="$shim_dir:$PATH" \
+            ./select_pane.sh false 100 center,70%,80% right,,,nowrap S W P '  ' / '166;227;161' '249;226;175' >/dev/null
+        grep -Fxq -- '--preview' "$hidden_args"
+        grep -Fxq -- '--preview-window=right,,,nowrap,hidden' "$hidden_args"
+        grep -Fxq 'ctrl-p:toggle-preview' "$hidden_args"
+        grep -Fxq 'f2:toggle-preview' "$hidden_args"
+
         desktop_fzf_args="${shim_dir}/desktop-fzf-args"
         FZJ_TEST_CLIENT_WIDTH=120 FZJ_TEST_FZF_ARGS="${desktop_fzf_args}" PATH="${shim_dir}:${PATH}" \
             ./select_pane.sh true 100 center,70%,80% right,,,nowrap S W P '  ' / '166;227;161' '249;226;175' >/dev/null

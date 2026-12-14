@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Allow Ctrl-P or F2 to open the preview when configured to start hidden.
+
 - Split the highlighted pane with Ctrl-N, including inactive panes.
 
 ## [2.11.2] - 2026-12-10

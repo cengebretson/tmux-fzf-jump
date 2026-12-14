@@ -69,7 +69,7 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 | `ctrl-r` | Rename selected session / window / pane |
 | `ctrl-d` | Detach all clients from selected session |
 | `ctrl-x` | Kill selected session / window / pane after confirmation |
-| `ctrl-p` | Toggle preview pane |
+| `ctrl-p` or `F2` | Show or hide the preview panel |
 | `?` | Toggle key binding help |
 
 Renaming a pane sets its tmux pane title (visible in pane borders when enabled); pane titles are not shown in the picker list itself.
@@ -139,7 +139,7 @@ Default is `center,70%,80%`. Accepts any value from the [`--tmux` option](https:
 set -g @fzf_pane_switch_preview-pane "[true|false]"
 ```
 
-Default is `true`. Can also be toggled on the fly with `ctrl-p` inside the picker.
+Default is `true`. Set it to `false` to start with the panel closed. Press `Ctrl-P` or `F2` to toggle visibility and `Ctrl-Y` to switch content.
 
 ### Adaptive pane preview
 
@@ -154,8 +154,6 @@ navigation-only selector on mobile clients. Set it to `0` to keep the desktop
 layout at every width.
 
 ### Pane preview position
-
-Only applies when `@fzf_pane_switch_preview-pane` is `true`.
 
 ```bash
 set -g @fzf_pane_switch_preview-pane-position "position"
