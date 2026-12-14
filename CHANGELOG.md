@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Give the inbox layered Catppuccin Mocha backgrounds on fzf 0.75+ and color-coded headings in the Details preview.
-- Show inbox counts, contextual shortcuts, wide two-line entries and a timeline with local Git context. Press Ctrl-O to resume a snoozed request.
+- Show inbox counts, contextual shortcuts, three-line agent cards with clear history labels and a timeline with local Git context. Press Ctrl-O to resume a snoozed request.
 
 - Browse tracked agents with Ctrl-T, see task details, and open Active automatically when Pending is empty.
 

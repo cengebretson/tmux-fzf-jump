@@ -86,7 +86,10 @@ Opening the preview makes no GitHub requests.
 Use `--view active` to open this view directly.
 
 With fzf 0.75 or later, opening the inbox at 120 columns or wider gives you
-two-line entries and a Details preview across all four tabs. The header counts
+three-line entries and a Details preview across all four tabs. Each entry
+shows the agent or process, status and age, followed by the project and pane
+context. Recent uses muted colors and a Cleared label for historical events.
+The connected timeline distinguishes automatic clears from acknowledgements. The header counts
 all matching panes in each view before search. The footer shows shortcuts for
 the selected view. Narrow clients keep compact rows and can reveal the panel
 with Ctrl-P or F2.

@@ -43,6 +43,52 @@ function cmd_state(running, status, dur, end_t, agent) {
     return ""
 }'
 
+# Keep card and preview labels consistent. Never display an owner token.
+_FZJ_INBOX_AWK_SRC='
+function identity(owner, command,    name) {
+    name=tolower(command)
+    sub(/^.*\//,"",name)
+    sub(/\.exe$/,"",name)
+    if (owner~/^codex-/) name="codex"
+    if (owner~/^claude-/) name="claude"
+    if (name=="codex") return "󰚩  Codex"
+    if (name=="claude") return "✳  Claude"
+    return "󰆍  " toupper(substr(name,1,1)) substr(name,2)
+}
+function project_label(project,    slug) {
+    if (match(project,/^[A-Z]+-[0-9]+ · /)) {
+        slug=substr(project,RLENGTH+1)
+        gsub(/-/," ",slug)
+        return substr(project,1,RLENGTH) toupper(substr(slug,1,1)) substr(slug,2)
+    }
+    return project
+}
+function reason_label(reason) {
+    if (reason=="command_failed") return "Command failed"
+    if (reason=="response_ready") return "Response ready"
+    if (reason=="task_complete") return "Task completed"
+    if (reason=="input_required") return "Input required"
+    return reason
+}
+function state_label(s) {
+    if (s=="input") return "Input required"
+    if (s=="review") return "Ready for review"
+    return toupper(substr(s,1,1)) substr(s,2)
+}
+function event_label(action, kind, reason) {
+    if (action=="view timer cleared") return "Automatically cleared · " state_label(kind)
+    if (action=="turn-start cleared") return "Started working"
+    if (action=="ack cleared") return "Acknowledged · " state_label(kind)
+    if (action~/cleared$/) return "Cleared · " state_label(kind)
+    if (action~/^ignored timer/) return "Kept newer request"
+    if (action~/^snoozed /) return "Snoozed for " substr(action,9)
+    if (action=="resumed") return "Reminder resumed"
+    if (reason=="command_failed") return "Command failed"
+    if (kind=="done") return "Task completed"
+    if (kind=="input") return "Requested input"
+    return state_label(kind)
+}'
+
 function view_label() {
     case "$1" in
         attention) printf ' Needs attention ' ;;
@@ -77,7 +123,7 @@ function view_header() {
         if [[ "$tab" == "$active" ]]; then
             printf '\033[1;7m'
         else
-            printf '\033[2m'
+            printf '\033[0m'
         fi
         if [[ "$_FZJ_WIDE" == true && "$icon" != *[\(\)]* ]]; then printf ' %s' "$icon"; fi
         printf ' %s %s \033[0m' "$tab" "$count"
@@ -130,7 +176,7 @@ function agent_details_preview() {
     if [[ -n "$cwd" ]]; then
         repo="$(git -C "$cwd" rev-parse --show-toplevel --abbrev-ref HEAD 2>/dev/null)" || repo=""
     fi
-    fmt=$'#{session_name}\t#{window_name}\t#{pane_id}\t#{pane_current_command}\t#{@agent_pane_context_project}\t#{@agent_pane_summary}\t#{@agent_pane_activity}\t#{@agent_pane_context_active}\t#{@agent_pane_attention}\t#{@agent_pane_attention_reason}\t#{@agent_pane_snooze_until}\t#{@agent_pane_context_updated_at}\t#{@agent_pane_owner}\t#{?pane_active,#{@agent_context_pr},}'
+    fmt=$'#{session_name}\t#{window_name}\t#{pane_id}\t#{pane_current_command}\t#{@agent_pane_context_project}\t#{@agent_pane_summary}\t#{@agent_pane_activity}\t#{@agent_pane_context_active}\t#{@agent_pane_attention}\t#{@agent_pane_attention_reason}\t#{@agent_pane_snooze_until}\t#{@agent_pane_context_updated_at}\t#{@agent_pane_owner}\t#{?pane_active,#{@agent_context_pr},}\t#{@agent_last_clear}'
     for slot in {0..7}; do fmt+=$'\n'"#{@agent_history_$slot}"; done
     tmux display-message -p -t "$target" "$fmt" | {
         IFS= read -r event || return
@@ -142,7 +188,7 @@ function agent_details_preview() {
                 date -d "$stamp" +%s 2>/dev/null)" || continue
             printf '%s\t%s\n' "$epoch" "${event:21}"
         done
-    } | FZJ_REPO="$repo" awk -F '\t' -v now="$(date +%s)" '
+    } | FZJ_REPO="$repo" awk -v view="$view" -F '\t' -v now="$(date +%s)" '
         function heading(title, hue) {
             printf "\n  \033[1;38;2;%sm%s\033[0m  ",hue,title
             printf "\033[38;2;%sm━━\033[38;2;108;112;134m━━\033[38;2;69;71;90m━━\033[0m\n",hue
@@ -155,35 +201,51 @@ function agent_details_preview() {
         }
         NR==1 {
             for (i=1;i<=NF;i++) gsub(/[[:cntrl:]]/, " ", $i)
-            agent=($13 ~ /^codex-/ ? "Codex" : ($13 ~ /^claude-/ ? "Claude" : $4))
+            agent=identity($13,$4)
             state=($8=="1" ? "Working" : ($13!="" ? "Idle" : ""))
             if ($8=="1" && $12>0) state=state " · " fzj_age(now-$12)
             printf "\n  \033[1;38;2;137;180;250m%s\033[0m   %s\n",agent,state
-            printf "  \033[2m%s / %s  %s\033[0m\n",$1,$2,$3
+            printf "  \033[38;2;186;194;222m%s / %s  %s\033[0m\n",$1,$2,$3
+            if (view=="recent" && $15>0) {
+                printf "\n  Cleared %s ago · %s\n",fzj_age(now-$15),state_label($16)
+                if ($17!="") printf "  %s\n",reason_label($17)
+            }
             if ($5!="" || $6!="" || $7!="") heading("Task","137;180;250")
-            if ($5!="") printf "  \033[1m%s\033[0m\n",$5
+            if ($5!="") printf "  \033[1m%s\033[0m\n",project_label($5)
             if ($6!="") printf "  %s\n",$6
             if ($7!="") printf "  %s\n",$7
-            if ($9 in hues) printf "\n  \033[1;38;2;%sm%s%s\033[0m   %s\n",hues[$9],$9,($11 ? " (snoozed)" : ""),$10
+            if (view=="recent" && $9 in hues) printf "\n  Current request"
+            if ($9 in hues) printf "\n  \033[1;38;2;%sm%s%s\033[0m   %s\n",hues[$9],state_label($9),($11 ? " (snoozed)" : ""),reason_label($10)
             if (split(ENVIRON["FZJ_REPO"],git,"\n")==2) {
                 sub(/^.*\//,"",git[1])
                 gsub(/[[:cntrl:]]/," ",git[1])
                 heading("Git","166;227;161")
-                printf "  \033[2mWorktree\033[0m  %s\n  \033[2mBranch  \033[0m  %s\n",git[1],git[2]
+                printf "  󰊢  Worktree  %s\n  󰘬  Branch    %s\n",git[1],git[2]
             }
-            if ($14!="") printf "  \033[2mPR / CI \033[0m  %s\n",$14
+            if ($14!="") printf "  󰡷  PR / CI   %s\n",$14
             next
         }
         {
             if (NR==2) heading("Timeline","203;166;247")
-            sub(/  source=.*/,"",$2)
-            sub(/timer [0-9a-f]+;/,"timer;",$2)
             gsub(/[[:cntrl:]]/," ",$2)
-            color=($2~/cleared/ ? hues["done"] : ($2~/blocked/ ? hues["blocked"] : ($2~/input/ ? hues["input"] : hues["review"])))
-            printf "  \033[2m%4s ago\033[0m  \033[38;2;%sm●\033[0m  %s\n",fzj_age(now-$1),color,$2
+            split($2,part,/  +/)
+            action=part[1]
+            kind=part[2]
+            reason=part[4]
+            sub(/^reason=/,"",reason)
+            color=(action~/cleared$/ ? hues["done"] : hues[kind])
+            if (!color) color="166;173;200"
+            events++
+            row[events]=sprintf("\033[38;2;186;194;222m%4s ago\033[0m  \033[38;2;%sm●\033[0m  %s",fzj_age(now-$1),color,event_label(action,kind,reason))
         }
-        END { printf "\n  \033[2mEnter jump   Ctrl-Y terminal\033[0m\n" }
-    '"$_FZJ_CMD_AWK_SRC"
+        END {
+            for (i=1;i<=events;i++) {
+                edge=(i==events ? "╰─" : (i==1 ? "╭─" : "├─"))
+                printf "  \033[38;2;108;112;134m%s\033[0m %s\n",edge,row[i]
+            }
+            if (ENVIRON["_FZJ_FOOTER"]!="true") printf "\n  \033[2mEnter jump   Ctrl-Y terminal\033[0m\n"
+        }
+    '"$_FZJ_INBOX_AWK_SRC$_FZJ_CMD_AWK_SRC"
 }
 
 function preview_label() {
@@ -232,7 +294,13 @@ function select_pane() {
         if (( client_width >= 160 )); then _FZJ_WIDE=true; fi
         if (( client_width >= 120 )) && fzf_at_least '0.75.0' && [[ "$initial_view" != all ]]; then
             _FZJ_CARDS=true
-            fzf_args+=(--read0 --gap=1)
+            # Reserve the preview and popup margins when aligning the age column.
+            local popup_width=80
+            if [[ "$3" =~ ^center,([0-9]+)%, ]]; then
+                popup_width=$((client_width * BASH_REMATCH[1] / 100))
+            fi
+            export _FZJ_ROW_WIDTH=$((popup_width * 56 / 100 - 4))
+            fzf_args+=(--read0 --gap=0)
         fi
     fi
 
@@ -257,13 +325,14 @@ function select_pane() {
                 --color='header:#89b4fa,prompt:#89b4fa,pointer:#a6e3a1,hl:#f9e2af,hl+:#f9e2af,bg+:#313244,fg+:#cdd6f4,border:#585b70,label:#b4befe,info:#a6adc8')
             if fzf_at_least '0.75.0'; then
                 _FZJ_FOOTER=true
+                if [[ "$_FZJ_CARDS" == true ]]; then fzf_args+=(--pointer=""); fi
                 # Scope the Mocha surfaces to inbox launches on modern fzf.
                 fzf_args+=(
                     --color='bg:#181825,fg:#cdd6f4,list-bg:#1e1e2e,gutter:#1e1e2e,bg+:#45475a'
                     --color='input-border:#313244,input-bg:#313244,header-bg:#181825,footer-bg:#181825,preview-bg:#11111b,preview-fg:#cdd6f4'
                 )
                 # fzf only paints input-bg when the input has its own border.
-                if [[ "$input_hidden" == false ]]; then fzf_args+=(--input-border=bottom); fi
+                if [[ "$input_hidden" == false ]]; then fzf_args+=(--input-border=left); fi
                 # shellcheck disable=SC2016  # fzf provides the counts at render time
                 fzf_args+=(--info-command='printf "%s/%s" "$FZF_MATCH_COUNT" "$FZF_TOTAL_COUNT"')
             fi
@@ -308,6 +377,7 @@ function select_pane() {
     export _FZJ_AW="${attention_icon_working}"
     _FZJ_RECENT="$(get_tmux_option '@fzf_pane_switch_recent-seconds' "${default_recent_seconds}")"
     [[ "${_FZJ_RECENT}" =~ ^[0-9]+$ ]] || _FZJ_RECENT="${default_recent_seconds}"
+    export _FZJ_INBOX_AWK="$_FZJ_INBOX_AWK_SRC"
     export _FZJ_RECENT _FZJ_EC="${default_error_color}" _FZJ_CMD_AWK="${_FZJ_CMD_AWK_SRC}"
 
     _fzj_rows() {
@@ -352,16 +422,31 @@ function select_pane() {
                         colors["review"]="203;166;247"
                         colors["done"]=hc
                     }
-                    function card(rank, updated, id, state, age, detail,    glyph,project,color) {
+                    function card(rank, updated, id, state, age, detail,    glyph,project,color,name,label,width,pad,meta) {
                         glyph=icons[state]
                         if (state=="working" && $24!="") glyph=$24
                         if (glyph=="") glyph=pane_icon
                         color=colors[state]
                         if (state=="input" && $25=="on" && int(now/3)%2) color="255;208;153"
-                        project=($21!="" ? $21 : $5)
-                        if (detail=="") detail=($10!="" ? $10 : $6)
-                        printf "%d:%010d:%s:%05d:%05d %s %s \033[1;38;2;%sm%s %-8s\033[0m \033[1m%s\033[0m  \033[2m%s\033[0m\034   %s  \033[2m· %s / %s\033[0m\n", \
-                            rank,9999999999-updated,$8,$2,$3,$8 ":" $2 "." $4,id,color,glyph,state,project,age,detail,$1,$5
+                        name=identity($16,$6)
+                        label=state_label(state)
+                        if (view=="recent") {
+                            label="Cleared · " toupper(substr(state,1,1)) substr(state,2)
+                            color="166;173;200"
+                        }
+                        project=project_label($21!="" ? $21 : ($10!="" ? $10 : $5))
+                        if ($21=="" && detail!="" && detail!=$6) {
+                            project=reason_label(detail)
+                            detail=""
+                        }
+                        meta=$1 " / " $5
+                        if (detail!="" && detail!=$6 && detail!=project) meta=reason_label(detail) "  ·  " meta
+                        width=ENVIRON["_FZJ_ROW_WIDTH"]+0
+                        pad=width-length(name)-length(label)-length(glyph)-length(age)-7
+                        if (pad<1) pad=1
+                        printf "%d:%010d:%s:%05d:%05d %s %s ",rank,9999999999-updated,$8,$2,$3,$8 ":" $2 "." $4,id
+                        printf "\033[38;2;%sm▌\033[0m \033[1m%s\033[0m  \033[38;2;%sm%s %s\033[0m%*s\033[38;2;186;194;222m%s\033[0m\034",color,name,color,glyph,label,pad,"",age
+                        printf "   \033[1m%s\033[0m\034   \033[38;2;186;194;222m%s\033[0m\n",project,meta
                     }
                     END {
                         counts=ENVIRON["_FZJ_PICKER_DIR"] "/counts"
@@ -370,7 +455,7 @@ function select_pane() {
                     function marker_age(updated) {
                         if (updated !~ /^[0-9]+$/ || updated == 0) return ""
                         return fzj_age(now - updated)
-                    }'"${_FZJ_CMD_AWK}"'
+                    }'"${_FZJ_INBOX_AWK}${_FZJ_CMD_AWK}"'
                     {
                         if ($20=="1" || $16!="") agents++
                         if ($20=="1") busy++

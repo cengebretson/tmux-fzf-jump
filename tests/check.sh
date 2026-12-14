@@ -262,17 +262,17 @@ if command -v tmux >/dev/null 2>&1; then
         FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
         grep -Fq "$pane_id aabb " "$attention_list_capture"
         grep -Fq custom-done "$attention_list_capture"
-        # A two-line card is a single selectable record with a hidden action target.
+        # A three-line card is a single selectable record with a hidden action target.
         FZJ_TEST_VERSION=0.75.0 FZJ_TEST_CLIENT_WIDTH=170 FZJ_LIST_CAPTURE="$attention_list_capture" \
             FZJ_ARGS_CAPTURE="$attention_args_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
         grep -Fq -- '--read0' "$attention_args_capture"
         grep -Fq 'list-bg:#1e1e2e' "$attention_args_capture"
         grep -Fq 'preview-bg:#11111b' "$attention_args_capture"
-        grep -Fq -- '--input-border=bottom' "$attention_args_capture"
+        grep -Fq -- '--input-border=left' "$attention_args_capture"
         grep -Fq 'input-bg:#313244' "$attention_args_capture"
         grep -Fq 'Snoozed 1' "$attention_args_capture"
         grep -Fq '^O resume' "$attention_args_capture"
-        tr '\000' '\n' < "$attention_list_capture" | grep -F "$pane_id aabb " | grep snoozed >/dev/null
+        tr '\000' '\n' < "$attention_list_capture" | grep -F "$pane_id aabb " | grep Snoozed >/dev/null
         test "$(tr -cd '\000' < "$attention_list_capture" | wc -c)" -eq 1
 
         tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_history_0 \
@@ -280,7 +280,26 @@ if command -v tmux >/dev/null 2>&1; then
         printf 'snoozed\n' > "$attention_args_capture"
         details="$(_FZJ_CARDS=true _FZJ_VIEW_FILE="$attention_args_capture" PATH="$shim_dir:$PATH" \
             ./select_pane.sh --preview-row "$pane_id" '')"
-        [[ "$details" == *Timeline* && "$details" == *"marked  done"* && "$details" != *"id=aabb"* ]]
+        [[ "$details" == *Timeline* && "$details" == *"Task completed"* && "$details" != *"id=aabb"* ]]
+        # Recent describes the cleared event, even while a different marker is live.
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_owner codex-123-private
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_pane_context_project "DEMO-7 · build-search"
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_last_clear $'1700000000\tblocked\tcommand_failed'
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_history_1 \
+            "$(date '+%Y-%m-%d %H:%M:%S')  view timer cleared  blocked  source=test  reason=command_failed  id=dead"
+        printf 'recent\n' > "$attention_args_capture"
+        details="$(_FZJ_FOOTER=true _FZJ_CARDS=true _FZJ_VIEW_FILE="$attention_args_capture" PATH="$shim_dir:$PATH" \
+            ./select_pane.sh --preview-row "$pane_id" '')"
+        [[ "$details" == *Codex* && "$details" == *"DEMO-7 · Build search"* && "$details" != *private* ]]
+        [[ "$details" == *"Command failed"* && "$details" == *"Automatically cleared"* && "$details" != *"Enter jump"* ]]
+        FZJ_TEST_VERSION=0.75.0 FZJ_TEST_CLIENT_WIDTH=170 FZJ_LIST_CAPTURE="$attention_list_capture" \
+            PATH="$shim_dir:$PATH" ./select_pane.sh --view recent
+        card="$(tr '\000' '\n' < "$attention_list_capture")"
+        [[ "$card" == *Codex*"Cleared · Blocked"*"DEMO-7 · Build search"*"Command failed"* ]]
+        [[ "$card" != *private* && "$card" != *command_failed* ]]
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_history_1
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_owner
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_pane_context_project
         tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_history_0
         tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_last_clear $'1700000000\treview\told-review'
         FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view recent
