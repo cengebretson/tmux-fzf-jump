@@ -73,7 +73,7 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 
 Renaming a pane sets its tmux pane title (visible in pane borders when enabled); pane titles are not shown in the picker list itself.
 
-The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. The picker stays open when the queue is empty so you can still reach Recent and Snoozed. Toggling with `ctrl-a` preserves the current search query.
+The attention view is a flat queue of pane-local `input`, `blocked`, `review`, and `done` markers. It includes marked panes from single-pane windows, sorts them by state priority and marker recency, and shows the session, window, pane label, reason, and marker age. The header highlights the selected view. The preview label shows History or Terminal. The picker stays open when the queue is empty so you can still reach Recent and Snoozed. Toggling with `ctrl-a` preserves the current search query.
 
 With `tmux-attention` on PATH, inbox previews show the selected pane’s history
 and use its configured state icons. Recent shows the last clear per open pane,

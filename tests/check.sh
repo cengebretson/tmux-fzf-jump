@@ -43,15 +43,21 @@ view_state="$(mktemp)"
 printf 'all\n' > "${view_state}"
 toggle_output="$(./select_pane.sh --toggle-view "${view_state}" true)"
 test "$(<"${view_state}")" = "attention"
-grep -q 'reload(bash -c _fzj_list)' <<< "${toggle_output}"
-grep -q 'change-list-label( Attention )' <<< "${toggle_output}"
+grep -q '^change-header(.*+reload(bash -c _fzj_list)$' <<< "${toggle_output}"
+grep -q 'change-list-label( Pending )' <<< "${toggle_output}"
 toggle_output="$(./select_pane.sh --toggle-view "${view_state}" false)"
 test "$(<"${view_state}")" = "all"
 if grep -q 'change-list-label' <<< "${toggle_output}"; then
     printf "legacy fzf toggle should not emit a list-label action\n" >&2
     exit 1
 fi
-rm -f "${view_state}"
+for label in Pending Snoozed Recent Pending; do
+    toggle_output="$(./select_pane.sh --toggle-view "$view_state" true inbox)"
+    grep -Fq $'\033[1;7m '"$label"$' \033[0m' <<< "$toggle_output"
+done
+compact="$(_FZJ_NARROW=true ./select_pane.sh --toggle-view "$view_state" false inbox)"
+grep -Fq ' Snoozed ' <<< "$compact"
+rm -f "$view_state"
 
 fixture_output="$(./select_pane.sh --fixture)"
 # shellcheck disable=SC2016  # matching a literal $1 session id, not expanding
@@ -236,7 +242,7 @@ if command -v tmux >/dev/null 2>&1; then
             exit 1
         fi
         grep -q 'ctrl-a:transform' "${attention_args_capture}"
-        grep -q -- '--list-label= Attention ' "${attention_args_capture}"
+        grep -q -- '--list-label= Pending ' "${attention_args_capture}"
 
         grep -q 'ctrl-g:execute-silent' "$attention_args_capture"
         grep -q 'ctrl-s:execute' "$attention_args_capture"

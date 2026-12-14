@@ -43,6 +43,56 @@ function cmd_state(running, status, dur, end_t, agent) {
     return ""
 }'
 
+function view_label() {
+    case "$1" in
+        attention) printf ' Pending ' ;;
+        snoozed)   printf ' Snoozed ' ;;
+        recent)    printf ' Recently cleared ' ;;
+        all)       printf ' Tmux ' ;;
+    esac
+}
+
+function view_header() {
+    local view="$1" active tab
+    if [[ "$view" == all ]]; then
+        printf 'All sessions  ·  Ctrl-A inbox  ·  ? help'
+        return
+    fi
+
+    case "$view" in
+        attention) active=Pending ;;
+        snoozed) active=Snoozed ;;
+        recent) active=Recent ;;
+    esac
+    if [[ "$_FZJ_NARROW" == true ]]; then
+        printf '\033[1;7m %s \033[0m  Tab ›' "$active"
+        return
+    fi
+    for tab in Pending Snoozed Recent; do
+        if [[ "$tab" == "$active" ]]; then
+            printf '\033[1;7m %s \033[0m' "$tab"
+        else
+            printf ' %s ' "$tab"
+        fi
+    done
+    printf '  Tab ›  ? help'
+    if [[ "$view" != recent ]]; then
+        printf '  ^G ack  ^S snooze'
+    fi
+}
+
+function preview_label() {
+    local mode=Terminal
+    if [[ "$1" != all ]]; then mode=History; fi
+    if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
+        if [[ "$mode" == History ]]; then mode=Terminal; else mode=History; fi
+    fi
+    if [[ "$mode" == History ]] && ! command -v tmux-attention >/dev/null; then
+        mode=Terminal
+    fi
+    printf '%s' "$mode"
+}
+
 function select_pane() {
     local fzf_version has_border_styling=false
     local pane target preview_pane preview_min_width client_width preview_window
@@ -51,12 +101,7 @@ function select_pane() {
 
     preview_pane="$1"
     preview_min_width="$2"
-    case "$initial_view" in
-        attention) list_label=' Attention ' ;;
-        snoozed) list_label=' Snoozed ' ;;
-        recent) list_label=' Recently cleared ' ;;
-        all) list_label=' Tmux ' ;;
-    esac
+    list_label="$(view_label "$initial_view")"
 
     if [[ "${preview_min_width}" =~ ^[0-9]+$ && "${preview_min_width}" -gt 0 ]]; then
         client_width="$(tmux display-message -p '#{client_width}')"
@@ -66,6 +111,7 @@ function select_pane() {
         fi
     fi
 
+    export _FZJ_NARROW="$narrow_client"
     local -a fzf_args
     # Keep the target and marker generation available to actions but hidden from search.
     fzf_args=(--reverse --ansi --tmux "${3}" --with-nth=3..)
@@ -88,14 +134,14 @@ function select_pane() {
         fi
         fzf_args+=(
             --list-border --list-label="${list_label}"
-            --preview-border --preview-label=' Preview '
+            --preview-border --preview-label=" $(preview_label "$initial_view") "
         )
         has_border_styling=true
     fi
     if [[ "${input_hidden}" = false ]] && fzf_at_least '0.61.0'; then
         fzf_args+=(--ghost 'type to search...')
     fi
-    [[ "${has_border_styling}" = false ]] && fzf_args+=(--preview-label=preview)
+    [[ "$has_border_styling" = false ]] && fzf_args+=(--preview-label="$(preview_label "$initial_view")")
 
     if [[ "${preview_pane}" = 'true' ]]; then
         preview_window="${4}"
@@ -236,15 +282,10 @@ function select_pane() {
     # filter after any kill/rename/new/detach action.
     export -f _fzj_list get_tmux_option
 
-    local full_hdr='  ctrl-a : all / attention\n  tab    : pending / snoozed / recent\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p : toggle preview\n  ?      : close'
-    local short_hdr=''
-    [[ "${has_border_styling}" = false ]] && short_hdr='  ctrl-a: view  ctrl-p: preview  ?: help'
-    local _help_state _view_state
+    local _view_state
     local picker_dir
     picker_dir=$(mktemp -d) || return 1
-    _help_state="$picker_dir/help"
     _view_state="$picker_dir/view"
-    touch "$_help_state"
     printf '%s\n' "${initial_view}" > "${_view_state}"
     export _FZJ_VIEW_FILE="${_view_state}"
     export _FZJ_PREVIEW_FILE="$_view_state.preview"
@@ -254,20 +295,17 @@ function select_pane() {
     action_cmd="$(shell_quote "${BASH_SOURCE[0]}") --action"
     toggle_cmd="$(shell_quote "${BASH_SOURCE[0]}") --toggle-view $(shell_quote "${_view_state}") $(shell_quote "${has_border_styling}")"
 
-    if [[ "$initial_view" != all && "$narrow_client" == false ]]; then
-        short_hdr='Tab views   ^G ack   ^S snooze   ^Y history/pane   ? help'
-    fi
     local inbox_cmd
     inbox_cmd="$(shell_quote "$_FZJ_DIR/select_pane.sh") --inbox"
     if fzf_at_least '0.75.0'; then
         fzf_args+=(--track --id-nth=1 --bind "every(3):transform($inbox_cmd refresh)")
     fi
-    [[ -n "${short_hdr}" ]] && fzf_args+=(--header "${short_hdr}")
     fzf_args+=(
-        --bind "?:transform(if [ \"\$(cat '${_help_state}')\" = 1 ]; then echo 0 > '${_help_state}'; echo 'change-header(${short_hdr})'; else echo 1 > '${_help_state}'; echo 'change-header(${full_hdr})'; fi)"
+        --header "$(view_header "$initial_view")"
+        --bind "?:transform-header($inbox_cmd help)"
         --bind "ctrl-a:transform($toggle_cmd)"
         --bind "tab:transform($toggle_cmd inbox)"
-        --bind "ctrl-y:execute-silent($inbox_cmd preview)+refresh-preview"
+        --bind "ctrl-y:transform($inbox_cmd preview)"
         --bind "ctrl-g:execute-silent($inbox_cmd ack {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-s:execute($inbox_cmd snooze {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-x:execute(${action_cmd} kill {1})+reload(bash -c _fzj_list)"
@@ -431,31 +469,31 @@ EOF
 }
 
 function print_toggle_view_action() {
-    local state_file="${1}" has_border_styling="${2}" current_view next_view next_label
+    local state_file="${1}" has_border_styling="${2}" current_view next_view
 
     [[ -f "${state_file}" && ! -L "${state_file}" ]] || return 1
     current_view="$(<"${state_file}")"
     case "$current_view:${3:-}" in
-        attention:inbox) next_view=snoozed; next_label=' Snoozed ' ;;
-        snoozed:inbox) next_view=recent; next_label=' Recently cleared ' ;;
-        recent:inbox) next_view=attention; next_label=' Attention ' ;;
-        all:*)
-            next_view='attention'
-            next_label=' Attention '
-            ;;
-        attention:*|snoozed:*|recent:*)
-            next_view='all'
-            next_label=' Tmux '
-            ;;
+        attention:inbox) next_view=snoozed ;;
+        snoozed:inbox) next_view=recent ;;
+        recent:inbox|all:*) next_view=attention ;;
+        attention:*|snoozed:*|recent:*) next_view=all ;;
         *) return 1 ;;
     esac
 
-    printf '%s\n' "${next_view}" > "${state_file}"
-    printf 'reload(bash -c _fzj_list)'
-    if [[ "${has_border_styling}" = 'true' ]]; then
-        printf '+change-list-label(%s)' "${next_label}"
+    printf '%s\n' "$next_view" > "$state_file"
+    if [[ -n "$_FZJ_PICKER_DIR" ]]; then
+        rm -f "$_FZJ_PICKER_DIR/help"
+        if [[ "$current_view" == all || "$next_view" == all ]]; then
+            rm -f "$_FZJ_PREVIEW_FILE"
+        fi
     fi
-    printf '\n'
+    # Apply labels before reload so even an empty result redraws the header.
+    printf 'change-header(%s)' "$(view_header "$next_view")"
+    if [[ "$has_border_styling" == true ]]; then
+        printf '+change-list-label(%s)' "$(view_label "$next_view")"
+    fi
+    printf '+change-preview-label( %s )+reload(bash -c _fzj_list)\n' "$(preview_label "$next_view")"
 }
 
 function vercomp() {
@@ -540,13 +578,8 @@ command -v tmux >/dev/null 2>&1 || { echo "tmux not found"; exit 1; }
 
 if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
     view="$(cat "$_FZJ_VIEW_FILE")" || exit 1
-    history=false
-    [[ "$view" != all ]] && history=true
-    if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
-        if [[ "$history" == true ]]; then history=false; else history=true; fi
-    fi
     if [[ "$1" == --preview-row ]]; then
-        if [[ "$history" == true && "$2" == *%* ]] && command -v tmux-attention >/dev/null; then
+        if [[ "$(preview_label "$view")" == History && "$2" == *%* ]]; then
             tmux-attention why --target "$2" && exit 0
         fi
         lines="${FZF_PREVIEW_LINES:-30}"
@@ -560,12 +593,22 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
             # Only refresh inbox views while the picker is open.
             [[ "$view" == all ]] || echo 'reload-sync(bash -c _fzj_list)'
             ;;
+        help)
+            view_header "$view"
+            if [[ -f "$_FZJ_PICKER_DIR/help" ]]; then
+                rm -f "$_FZJ_PICKER_DIR/help"
+            else
+                touch "$_FZJ_PICKER_DIR/help"
+                printf '\n%b\n' '  ctrl-a : all / attention\n  tab    : pending / snoozed / recent\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p : toggle preview\n  ?      : close'
+            fi
+            ;;
         preview)
             if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
                 rm -f "$_FZJ_PREVIEW_FILE"
             else
                 touch "$_FZJ_PREVIEW_FILE"
             fi
+            printf 'change-preview-label( %s )+refresh-preview\n' "$(preview_label "$view")"
             ;;
         ack|snooze)
             [[ "$view" == attention || "$view" == snoozed ]] || exit 0
