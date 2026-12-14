@@ -266,6 +266,10 @@ if command -v tmux >/dev/null 2>&1; then
         FZJ_TEST_VERSION=0.75.0 FZJ_TEST_CLIENT_WIDTH=170 FZJ_LIST_CAPTURE="$attention_list_capture" \
             FZJ_ARGS_CAPTURE="$attention_args_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
         grep -Fq -- '--read0' "$attention_args_capture"
+        grep -Fq 'list-bg:#1e1e2e' "$attention_args_capture"
+        grep -Fq 'preview-bg:#11111b' "$attention_args_capture"
+        grep -Fq -- '--input-border=bottom' "$attention_args_capture"
+        grep -Fq 'input-bg:#313244' "$attention_args_capture"
         grep -Fq 'Snoozed 1' "$attention_args_capture"
         grep -Fq '^O resume' "$attention_args_capture"
         tr '\000' '\n' < "$attention_list_capture" | grep -F "$pane_id aabb " | grep snoozed >/dev/null

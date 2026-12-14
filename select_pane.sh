@@ -105,6 +105,9 @@ function empty_preview() {
         printf '\n  No matches. Clear your search.\n'
         return
     fi
+    if [[ "$_FZJ_CARDS" == true && "$1" != all ]]; then
+        printf '\n  \033[38;2;88;91;112m───  \033[38;2;127;132;156m󰇮  \033[38;2;88;91;112m───\033[0m\n'
+    fi
     case "$1" in
         attention)
             printf '\n  \033[1;38;2;166;227;161m✓  All caught up\033[0m\n\n'
@@ -140,6 +143,16 @@ function agent_details_preview() {
             printf '%s\t%s\n' "$epoch" "${event:21}"
         done
     } | FZJ_REPO="$repo" awk -F '\t' -v now="$(date +%s)" '
+        function heading(title, hue) {
+            printf "\n  \033[1;38;2;%sm%s\033[0m  ",hue,title
+            printf "\033[38;2;%sm━━\033[38;2;108;112;134m━━\033[38;2;69;71;90m━━\033[0m\n",hue
+        }
+        BEGIN {
+            hues["input"]="250;179;135"
+            hues["review"]="203;166;247"
+            hues["done"]="166;227;161"
+            hues["blocked"]="243;139;168"
+        }
         NR==1 {
             for (i=1;i<=NF;i++) gsub(/[[:cntrl:]]/, " ", $i)
             agent=($13 ~ /^codex-/ ? "Codex" : ($13 ~ /^claude-/ ? "Claude" : $4))
@@ -147,24 +160,26 @@ function agent_details_preview() {
             if ($8=="1" && $12>0) state=state " · " fzj_age(now-$12)
             printf "\n  \033[1;38;2;137;180;250m%s\033[0m   %s\n",agent,state
             printf "  \033[2m%s / %s  %s\033[0m\n",$1,$2,$3
-            if ($5!="") printf "\n  \033[1m%s\033[0m\n",$5
+            if ($5!="" || $6!="" || $7!="") heading("Task","137;180;250")
+            if ($5!="") printf "  \033[1m%s\033[0m\n",$5
             if ($6!="") printf "  %s\n",$6
             if ($7!="") printf "  %s\n",$7
-            if ($9!="") printf "\n  %s%s   %s\n",$9,($11 ? " (snoozed)" : ""),$10
+            if ($9 in hues) printf "\n  \033[1;38;2;%sm%s%s\033[0m   %s\n",hues[$9],$9,($11 ? " (snoozed)" : ""),$10
             if (split(ENVIRON["FZJ_REPO"],git,"\n")==2) {
                 sub(/^.*\//,"",git[1])
                 gsub(/[[:cntrl:]]/," ",git[1])
-                printf "\n  \033[2mWorktree\033[0m  %s\n  \033[2mBranch  \033[0m  %s\n",git[1],git[2]
+                heading("Git","166;227;161")
+                printf "  \033[2mWorktree\033[0m  %s\n  \033[2mBranch  \033[0m  %s\n",git[1],git[2]
             }
             if ($14!="") printf "  \033[2mPR / CI \033[0m  %s\n",$14
             next
         }
         {
-            if (NR==2) printf "\n  \033[1mTimeline\033[0m\n"
+            if (NR==2) heading("Timeline","203;166;247")
             sub(/  source=.*/,"",$2)
             sub(/timer [0-9a-f]+;/,"timer;",$2)
             gsub(/[[:cntrl:]]/," ",$2)
-            color=($2~/cleared/ ? "166;227;161" : ($2~/snoozed|input/ ? "250;179;135" : "203;166;247"))
+            color=($2~/cleared/ ? hues["done"] : ($2~/blocked/ ? hues["blocked"] : ($2~/input/ ? hues["input"] : hues["review"])))
             printf "  \033[2m%4s ago\033[0m  \033[38;2;%sm●\033[0m  %s\n",fzj_age(now-$1),color,$2
         }
         END { printf "\n  \033[2mEnter jump   Ctrl-Y terminal\033[0m\n" }
@@ -242,6 +257,13 @@ function select_pane() {
                 --color='header:#89b4fa,prompt:#89b4fa,pointer:#a6e3a1,hl:#f9e2af,hl+:#f9e2af,bg+:#313244,fg+:#cdd6f4,border:#585b70,label:#b4befe,info:#a6adc8')
             if fzf_at_least '0.75.0'; then
                 _FZJ_FOOTER=true
+                # Scope the Mocha surfaces to inbox launches on modern fzf.
+                fzf_args+=(
+                    --color='bg:#181825,fg:#cdd6f4,list-bg:#1e1e2e,gutter:#1e1e2e,bg+:#45475a'
+                    --color='input-border:#313244,input-bg:#313244,header-bg:#181825,footer-bg:#181825,preview-bg:#11111b,preview-fg:#cdd6f4'
+                )
+                # fzf only paints input-bg when the input has its own border.
+                if [[ "$input_hidden" == false ]]; then fzf_args+=(--input-border=bottom); fi
                 # shellcheck disable=SC2016  # fzf provides the counts at render time
                 fzf_args+=(--info-command='printf "%s/%s" "$FZF_MATCH_COUNT" "$FZF_TOTAL_COUNT"')
             fi
@@ -325,7 +347,7 @@ function select_pane() {
                         icons["done"]=ad
                         colors["working"]="137;180;250"
                         colors["idle"]="166;173;200"
-                        colors["input"]=ac
+                        colors["input"]=(cards && ac=="249;226;175" ? "250;179;135" : ac)
                         colors["blocked"]=ec
                         colors["review"]="203;166;247"
                         colors["done"]=hc
