@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Show inbox counts, contextual shortcuts, wide two-line entries and a timeline with local Git context. Press Ctrl-O to resume a snoozed request.
+
 - Browse tracked agents with Ctrl-T, see task details, and open Active automatically when Pending is empty.
 
 - Highlight the current inbox view and label the history and terminal previews.

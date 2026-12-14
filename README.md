@@ -64,7 +64,8 @@ Press `<prefix> + j` (the default key binding) to open the switcher. Type to fuz
 | `Ctrl-T` | Jump directly to Active |
 | `ctrl-g` | Acknowledge the selected pending or snoozed marker |
 | `ctrl-s` | Snooze for 5, 15, 30, or 60 minutes |
-| `ctrl-y` | Switch between attention history and terminal output |
+| `ctrl-o` | Resume a snoozed request immediately |
+| `ctrl-y` | Switch between details or history and terminal output |
 | `ctrl-n` | New session / window / pane (context-sensitive) |
 | `ctrl-r` | Rename selected session / window / pane |
 | `ctrl-d` | Detach all clients from selected session |
@@ -78,11 +79,19 @@ The attention view is a flat queue of pane-local `input`, `blocked`, `review`, a
 
 Active lists panes with an active turn or a claimed agent, including single-pane windows.
 Working turns come first. A claimed pane between turns appears as idle.
-The Details preview shows the task, project, pane and current activity.
+The Details preview shows the agent, task, project, pane, activity and recent
+events. Git worktree and branch come from the pane’s current directory. The
+active pane in a window can also show cached PR and CI status from tmux-attention.
+Opening the preview makes no GitHub requests.
 Use `--view active` to open this view directly.
 
-With `tmux-attention` on PATH, inbox previews show the selected pane’s history
-and use its configured state icons. Recent shows the last clear per open pane,
+With fzf 0.75 or later, opening the inbox at 120 columns or wider gives you
+two-line entries and a Details preview across all four tabs. The header counts
+all matching panes in each view before search. The footer shows shortcuts for
+the selected view. Narrow clients keep compact rows and can reveal the panel
+with Ctrl-P or F2.
+
+The inbox uses tmux-attention’s configured state icons. Recent shows the last clear per open pane,
 newest first. Enter jumps to that pane. Acknowledgement and snooze require
 a matching marker ID, so new requests survive actions on older rows.
 Use `--view snoozed` or `--view recent` to open those views directly.

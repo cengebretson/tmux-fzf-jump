@@ -54,7 +54,11 @@ function view_label() {
 }
 
 function view_header() {
-    local view="$1" active tab
+    local view="$1" active tab count icon
+    local pending=0 agents=0 snoozed=0 recent=0
+    if [[ -n "$_FZJ_PICKER_DIR" && -s "$_FZJ_PICKER_DIR/counts" ]]; then
+        read -r pending agents snoozed recent _ < "$_FZJ_PICKER_DIR/counts"
+    fi
     case "$view" in
         all) printf 'All sessions  ·  ^A inbox'; return ;;
         attention) active=Pending ;;
@@ -62,17 +66,38 @@ function view_header() {
         snoozed) active=Snoozed ;;
         recent) active=Recent ;;
     esac
+    for tab in Pending Active Snoozed Recent; do
+        case "$tab" in
+            Pending) count=$pending; icon="$_FZJ_AI" ;;
+            Active) count=$agents; icon="$_FZJ_AW" ;;
+            Snoozed) count=$snoozed; icon='󰒲' ;;
+            Recent) count=$recent; icon='󰋚' ;;
+        esac
+        if [[ "$_FZJ_NARROW" == true && "$tab" != "$active" ]]; then continue; fi
+        if [[ "$tab" == "$active" ]]; then
+            printf '\033[1;7m'
+        else
+            printf '\033[2m'
+        fi
+        if [[ "$_FZJ_WIDE" == true && "$icon" != *[\(\)]* ]]; then printf ' %s' "$icon"; fi
+        printf ' %s %s \033[0m' "$tab" "$count"
+    done
+    if [[ "$_FZJ_NARROW" == true ]]; then printf '  Tab ›'; fi
+}
+
+function view_footer() {
     if [[ "$_FZJ_NARROW" == true ]]; then
-        printf '\033[1;7m %s \033[0m  Tab ›' "$active"
+        printf '^P panel  ? help'
         return
     fi
-    for tab in Pending Active Snoozed Recent; do
-        if [[ "$tab" == "$active" ]]; then
-            printf '\033[1;7m %s \033[0m' "$tab"
-        else
-            printf '\033[2m %s \033[0m' "$tab"
-        fi
-    done
+    case "$1" in
+        attention) printf 'Enter jump  ^G ack  ^S snooze' ;;
+        snoozed) printf 'Enter jump  ^O resume  ^G ack' ;;
+        active) printf 'Enter jump  ^Y mode  Tab next' ;;
+        recent) printf 'Enter jump  ^Y mode' ;;
+        all) printf 'Enter jump  ^A inbox' ;;
+    esac
+    printf '  ^P panel  ? help'
 }
 
 function empty_preview() {
@@ -81,12 +106,69 @@ function empty_preview() {
         return
     fi
     case "$1" in
-        attention) printf '\n  \033[1;38;2;166;227;161m✓  All caught up\033[0m\n\n  Ctrl-T  View active agents\n' ;;
+        attention)
+            printf '\n  \033[1;38;2;166;227;161m✓  All caught up\033[0m\n\n'
+            local snoozed running
+            if read -r _ _ snoozed _ running < "$_FZJ_PICKER_DIR/counts"; then
+                printf '  Working   %s\n  Snoozed   %s\n\n' "$running" "$snoozed"
+            fi
+            printf '  Ctrl-T  View active agents\n'
+            ;;
         active) printf '\n  No active agents.\n\n  Start a tracked agent in a tmux pane.\n' ;;
         snoozed) printf '\n  No reminders scheduled.\n\n  Press Ctrl-S on a pending request.\n' ;;
         recent) printf '\n  No cleared requests in open panes.\n' ;;
         all) printf '\n  No sessions found.\n' ;;
     esac
+}
+
+function agent_details_preview() {
+    local target="$1" fmt slot cwd repo="" stamp epoch event
+    cwd="$(tmux display-message -p -t "$target" '#{pane_current_path}')"
+    if [[ -n "$cwd" ]]; then
+        repo="$(git -C "$cwd" rev-parse --show-toplevel --abbrev-ref HEAD 2>/dev/null)" || repo=""
+    fi
+    fmt=$'#{session_name}\t#{window_name}\t#{pane_id}\t#{pane_current_command}\t#{@agent_pane_context_project}\t#{@agent_pane_summary}\t#{@agent_pane_activity}\t#{@agent_pane_context_active}\t#{@agent_pane_attention}\t#{@agent_pane_attention_reason}\t#{@agent_pane_snooze_until}\t#{@agent_pane_context_updated_at}\t#{@agent_pane_owner}\t#{?pane_active,#{@agent_context_pr},}'
+    for slot in {0..7}; do fmt+=$'\n'"#{@agent_history_$slot}"; done
+    tmux display-message -p -t "$target" "$fmt" | {
+        IFS= read -r event || return
+        printf '%s\n' "$event"
+        while IFS= read -r event; do
+            [[ "$event" == ????-??-??\ ??:??:??\ * ]] || continue
+            stamp="${event:0:19}"
+            epoch="$(date -j -f '%Y-%m-%d %H:%M:%S' "$stamp" +%s 2>/dev/null ||
+                date -d "$stamp" +%s 2>/dev/null)" || continue
+            printf '%s\t%s\n' "$epoch" "${event:21}"
+        done
+    } | FZJ_REPO="$repo" awk -F '\t' -v now="$(date +%s)" '
+        NR==1 {
+            for (i=1;i<=NF;i++) gsub(/[[:cntrl:]]/, " ", $i)
+            agent=($13 ~ /^codex-/ ? "Codex" : ($13 ~ /^claude-/ ? "Claude" : $4))
+            state=($8=="1" ? "Working" : ($13!="" ? "Idle" : ""))
+            if ($8=="1" && $12>0) state=state " · " fzj_age(now-$12)
+            printf "\n  \033[1;38;2;137;180;250m%s\033[0m   %s\n",agent,state
+            printf "  \033[2m%s / %s  %s\033[0m\n",$1,$2,$3
+            if ($5!="") printf "\n  \033[1m%s\033[0m\n",$5
+            if ($6!="") printf "  %s\n",$6
+            if ($7!="") printf "  %s\n",$7
+            if ($9!="") printf "\n  %s%s   %s\n",$9,($11 ? " (snoozed)" : ""),$10
+            if (split(ENVIRON["FZJ_REPO"],git,"\n")==2) {
+                sub(/^.*\//,"",git[1])
+                gsub(/[[:cntrl:]]/," ",git[1])
+                printf "\n  \033[2mWorktree\033[0m  %s\n  \033[2mBranch  \033[0m  %s\n",git[1],git[2]
+            }
+            if ($14!="") printf "  \033[2mPR / CI \033[0m  %s\n",$14
+            next
+        }
+        {
+            if (NR==2) printf "\n  \033[1mTimeline\033[0m\n"
+            sub(/  source=.*/,"",$2)
+            sub(/timer [0-9a-f]+;/,"timer;",$2)
+            gsub(/[[:cntrl:]]/," ",$2)
+            color=($2~/cleared/ ? "166;227;161" : ($2~/snoozed|input/ ? "250;179;135" : "203;166;247"))
+            printf "  \033[2m%4s ago\033[0m  \033[38;2;%sm●\033[0m  %s\n",fzj_age(now-$1),color,$2
+        }
+        END { printf "\n  \033[2mEnter jump   Ctrl-Y terminal\033[0m\n" }
+    '"$_FZJ_CMD_AWK_SRC"
 }
 
 function preview_label() {
@@ -95,7 +177,7 @@ function preview_label() {
     if [[ -f "$_FZJ_PREVIEW_FILE" ]]; then
         if [[ "$mode" == History ]]; then mode=Terminal; else mode=History; fi
     fi
-    if [[ "$mode" == History && "$1" == active ]]; then mode=Details; fi
+    if [[ "$mode" == History && ( "$1" == active || ( "$_FZJ_CARDS" == true && "$1" != all ) ) ]]; then mode=Details; fi
     if [[ "$mode" == History ]] && ! command -v tmux-attention >/dev/null; then
         mode=Terminal
     fi
@@ -106,14 +188,13 @@ function select_pane() {
     local fzf_version has_border_styling=false
     local pane target preview_pane preview_min_width client_width preview_window
     local narrow_client=false input_hidden=false
-    local initial_view="${12:-all}" list_label footer
+    local initial_view="${12:-all}" list_label
 
     preview_pane="$1"
     preview_min_width="$2"
-
+    client_width="$(tmux display-message -p '#{client_width}')"
 
     if [[ "${preview_min_width}" =~ ^[0-9]+$ && "${preview_min_width}" -gt 0 ]]; then
-        client_width="$(tmux display-message -p '#{client_width}')"
         if [[ "${client_width}" =~ ^[0-9]+$ && "${client_width}" -lt "${preview_min_width}" ]]; then
             narrow_client=true
         fi
@@ -129,6 +210,15 @@ function select_pane() {
     if ! fzf_at_least '0.53.0'; then
         echo "tmux-fzf-jump requires fzf >= 0.53.0 (found ${fzf_version})" >&2
         return 1
+    fi
+
+    export _FZJ_WIDE=false _FZJ_CARDS=false _FZJ_FOOTER=false
+    if [[ "$client_width" =~ ^[0-9]+$ && "$narrow_client" == false ]]; then
+        if (( client_width >= 160 )); then _FZJ_WIDE=true; fi
+        if (( client_width >= 120 )) && fzf_at_least '0.75.0' && [[ "$initial_view" != all ]]; then
+            _FZJ_CARDS=true
+            fzf_args+=(--read0 --gap=1)
+        fi
     fi
 
     if [[ "${narrow_client}" = true ]] && fzf_at_least '0.60.2'; then
@@ -151,10 +241,9 @@ function select_pane() {
             fzf_args+=(--list-border=top --highlight-line --pointer='▌'
                 --color='header:#89b4fa,prompt:#89b4fa,pointer:#a6e3a1,hl:#f9e2af,hl+:#f9e2af,bg+:#313244,fg+:#cdd6f4,border:#585b70,label:#b4befe,info:#a6adc8')
             if fzf_at_least '0.75.0'; then
-                footer='Tab ›  ^P panel  ^Y mode  ^T agents  ? help'
-                if [[ "$narrow_client" == true ]]; then footer='^P panel  ? help'; fi
+                _FZJ_FOOTER=true
                 # shellcheck disable=SC2016  # fzf provides the counts at render time
-                fzf_args+=(--footer="$footer" --info-command='printf "%s/%s" "$FZF_MATCH_COUNT" "$FZF_TOTAL_COUNT"')
+                fzf_args+=(--info-command='printf "%s/%s" "$FZF_MATCH_COUNT" "$FZF_TOTAL_COUNT"')
             fi
         else
             fzf_args+=(--list-border)
@@ -199,7 +288,7 @@ function select_pane() {
     [[ "${_FZJ_RECENT}" =~ ^[0-9]+$ ]] || _FZJ_RECENT="${default_recent_seconds}"
     export _FZJ_RECENT _FZJ_EC="${default_error_color}" _FZJ_CMD_AWK="${_FZJ_CMD_AWK_SRC}"
 
-    _fzj_list() {
+    _fzj_rows() {
         local cs cw cp view='all'
         if [[ -n "$1" ]]; then
             view="$1"
@@ -220,10 +309,14 @@ function select_pane() {
             # Attention is pane-scoped, so this view intentionally flattens the
             # hierarchy and includes marked panes even in single-pane windows.
             # Active uses fields 20-23 for turn state, project, start time
-            # and activity. The optional last clear contributes fields 24-26.
-            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}\t#{@agent_pane_attention_id}\t#{@agent_pane_snooze_until}\t#{@agent_pane_context_active}\t#{@agent_pane_context_project}\t#{@agent_pane_context_updated_at}\t#{@agent_pane_activity}\t#{@agent_last_clear}' | \
+            # and activity. Fields 24-25 hold animation settings. The last
+            # clear contributes its timestamp, state and reason in fields 26-28.
+            tmux list-panes -a "${excl[@]}" -F $'#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{window_name}\t#{pane_current_command}\t#{@agent_pane_attention}\t#{session_id}\t#{@agent_pane_attention_reason}\t#{@pane_name}\t#{@agent_pane_attention_updated_at}\t#{pane_command_running}\t#{pane_command_status}\t#{pane_command_duration}\t#{pane_command_end_time}\t#{@agent_pane_owner}\t#{@agent_pane_summary}\t#{@agent_pane_attention_id}\t#{@agent_pane_snooze_until}\t#{@agent_pane_context_active}\t#{@agent_pane_context_project}\t#{@agent_pane_context_updated_at}\t#{@agent_pane_activity}\t#{?#{==:#{@tmux_attention_working_animation},on},#{E:@tmux_attention_working_spinner},}\t#{@tmux_attention_input_animation}\t#{@agent_last_clear}' | \
                 awk -F'\t' -v view="$view" -v working="$_FZJ_AW" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '
                     BEGIN {
+                        cards=(ENVIRON["_FZJ_CARDS"]=="true")
+                        icons["snoozed"]="󰒲"
+                        colors["snoozed"]="250;179;135"
                         icons["working"]=working
                         icons["idle"]="○"
                         icons["input"]=ai
@@ -237,17 +330,44 @@ function select_pane() {
                         colors["review"]="203;166;247"
                         colors["done"]=hc
                     }
+                    function card(rank, updated, id, state, age, detail,    glyph,project,color) {
+                        glyph=icons[state]
+                        if (state=="working" && $24!="") glyph=$24
+                        if (glyph=="") glyph=pane_icon
+                        color=colors[state]
+                        if (state=="input" && $25=="on" && int(now/3)%2) color="255;208;153"
+                        project=($21!="" ? $21 : $5)
+                        if (detail=="") detail=($10!="" ? $10 : $6)
+                        printf "%d:%010d:%s:%05d:%05d %s %s \033[1;38;2;%sm%s %-8s\033[0m \033[1m%s\033[0m  \033[2m%s\033[0m\034   %s  \033[2m· %s / %s\033[0m\n", \
+                            rank,9999999999-updated,$8,$2,$3,$8 ":" $2 "." $4,id,color,glyph,state,project,age,detail,$1,$5
+                    }
+                    END {
+                        counts=ENVIRON["_FZJ_PICKER_DIR"] "/counts"
+                        print pending+0, agents+0, snoozed+0, cleared+0, busy+0 > counts
+                    }
                     function marker_age(updated) {
                         if (updated !~ /^[0-9]+$/ || updated == 0) return ""
                         return fzj_age(now - updated)
                     }'"${_FZJ_CMD_AWK}"'
                     {
+                        if ($20=="1" || $16!="") agents++
+                        if ($20=="1") busy++
+                        if ($26) cleared++
+                        if ($7 ~ /^(input|blocked|review|done)$/) {
+                            if ($19) snoozed++
+                            else pending++
+                        }
                         id = ($18 ~ /^[0-9a-f]+$/) ? $18 : "-"
                         if (view == "active") {
                             if ($20 != "1" && $16 == "") next
                             running = ($20 == "1")
                             status = running ? "working" : "idle"
                             if ($7 in icons && $19 == "") status = $7
+                            if ($19) status="snoozed"
+                            if (cards) {
+                                card(!running,$22+0,"-",status,marker_age($22),($17!="" ? $17 : $23))
+                                next
+                            }
                             glyph = icons[status] != "" ? icons[status] : pane_icon
                             color = colors[status]
                             project = ($21 != "" ? $21 : $5)
@@ -258,10 +378,10 @@ function select_pane() {
                             next
                         }
                         if (view == "recent") {
-                            if (!$24) next
-                            $11=$24
-                            $7=$25
-                            $9=$26
+                            if (!$26) next
+                            $11=$26
+                            $7=$27
+                            $9=$28
                             id="-"
                         } else if ((view == "snoozed") != ($19 != "")) next
                     }
@@ -272,12 +392,18 @@ function select_pane() {
                         newest = 9999999999 - updated
                         b = ($4==cur) ? "\033[1;38;2;" hc "m" : ""; r = b!="" ? "\033[0m" : ""
                         state_icon = icons[$7] != "" ? icons[$7] : pane_icon
-                        color = colors[$7]
+                        color = colors[view=="snoozed" ? "snoozed" : $7]
                         row_icon = "\033[38;2;" color "m" state_icon "\033[0m" b
                         label = $1 " " sep " " $5 " " sep " " (($10 != "") ? $10 : $6)
                         rsn = ($9 != "") ? " \033[2m(" $9 ")\033[0m" : ""
                         age = marker_age(updated)
                         if (view == "snoozed") age = "in " int(($19 > now ? $19-now+59 : 0)/60) "m"
+                        if (cards) {
+                            state=(view=="snoozed" ? "snoozed" : $7)
+                            detail=(view=="recent" ? $9 : ($17!="" ? $17 : $9))
+                            card(priority,updated,id,state,age,detail)
+                            next
+                        }
                         age_text = (age != "") ? " \033[2m" age "\033[0m" : ""
                         cmd = cmd_state($12, $13, $14, $15, $16 != "")
                         printf "%d:%010d:%s:%05d:%05d %s %s %s%s [%s] %s%s%s%s%s%s\n", priority, newest, $8, $2, $3, $8 ":" $2 "." $4, id, b, row_icon, $7, label, r, agent_details($17, ""), rsn, age_text, cmd
@@ -339,13 +465,33 @@ function select_pane() {
     # Export get_tmux_option too: the reload() bindings run _fzj_list in a fresh
     # bash, which otherwise lacks it and silently drops the session-exclusion
     # filter after any kill/rename/new/detach action.
-    export -f _fzj_list get_tmux_option
+    # Keep each record on one line until after sorting. Bash variables cannot
+    # hold NULs, so convert the line breaks only when piping records to fzf.
+    _fzj_encode() {
+        if [[ "$_FZJ_CARDS" == true ]]; then
+            tr '\n\034' '\000\n'
+        else
+            cat
+        fi
+    }
+    _fzj_list() {
+        _fzj_rows | _fzj_encode
+    }
+    export -f _fzj_list _fzj_rows _fzj_encode get_tmux_option
+
+    local _view_state picker_dir
+    picker_dir=$(mktemp -d) || return 1
+    _view_state="$picker_dir/view"
+    export _FZJ_VIEW_FILE="${_view_state}"
+    export _FZJ_PREVIEW_FILE="$_view_state.preview"
+    export _FZJ_PICKER_DIR="$picker_dir"
+    trap 'rm -f "$_FZJ_PICKER_DIR/help" "$_FZJ_PICKER_DIR/counts" "$_FZJ_VIEW_FILE" "$_FZJ_PREVIEW_FILE"; rmdir "$_FZJ_PICKER_DIR"' EXIT
 
     local initial_list agents
-    initial_list="$(_fzj_list "$initial_view")"
+    initial_list="$(_fzj_rows "$initial_view")"
     # Only choose a fallback on entry. Refreshes must never move the user.
     if [[ "$initial_view" == attention && -z "$initial_list" ]]; then
-        agents="$(_fzj_list active)"
+        agents="$(_fzj_rows active)"
         if [[ -n "$agents" ]]; then
             initial_view=active
             initial_list="$agents"
@@ -356,15 +502,10 @@ function select_pane() {
         fzf_args+=(--list-label="$list_label" --preview-label=" $(preview_label "$initial_view") ")
     fi
 
-    local _view_state
-    local picker_dir
-    picker_dir=$(mktemp -d) || return 1
-    _view_state="$picker_dir/view"
-    printf '%s\n' "${initial_view}" > "${_view_state}"
-    export _FZJ_VIEW_FILE="${_view_state}"
-    export _FZJ_PREVIEW_FILE="$_view_state.preview"
-    export _FZJ_PICKER_DIR="$picker_dir"
-    trap 'rm -f "$_FZJ_PICKER_DIR/help" "$_FZJ_VIEW_FILE" "$_FZJ_PREVIEW_FILE"; rmdir "$_FZJ_PICKER_DIR"' EXIT
+    printf '%s\n' "$initial_view" > "$_view_state"
+    if [[ "$_FZJ_FOOTER" == true ]]; then
+        fzf_args+=(--footer="$(view_footer "$initial_view")")
+    fi
     local action_cmd toggle_cmd
     action_cmd="$(shell_quote "${BASH_SOURCE[0]}") --action"
     toggle_cmd="$(shell_quote "${BASH_SOURCE[0]}") --toggle-view $(shell_quote "${_view_state}") $(shell_quote "${has_border_styling}")"
@@ -375,6 +516,7 @@ function select_pane() {
         fzf_args+=(--track --id-nth=1 --bind "every(3):transform($inbox_cmd refresh)")
     fi
     fzf_args+=(
+        --bind "load:transform($inbox_cmd labels)"
         --header "$(view_header "$initial_view")"
         --bind "?:transform-header($inbox_cmd help)"
         --bind "ctrl-a:transform($toggle_cmd)"
@@ -382,6 +524,7 @@ function select_pane() {
         --bind "tab:transform($toggle_cmd inbox)"
         --bind "shift-tab:transform($toggle_cmd back)"
         --bind "ctrl-y:transform($inbox_cmd preview)"
+        --bind "ctrl-o:execute-silent($inbox_cmd resume {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-g:execute-silent($inbox_cmd ack {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-s:execute($inbox_cmd snooze {1} {2})+reload(bash -c _fzj_list)"
         --bind "ctrl-x:execute(${action_cmd} kill {1})+reload(bash -c _fzj_list)"
@@ -393,7 +536,7 @@ function select_pane() {
 
     pane=$(
         if [[ -n "$initial_list" ]]; then printf '%s\n' "$initial_list"; fi |
-        SHELL="$BASH" fzf "${fzf_args[@]}"
+        _fzj_encode | SHELL="$BASH" fzf "${fzf_args[@]}"
     )
 
     target="${pane%% *}"
@@ -572,6 +715,9 @@ function print_toggle_view_action() {
     if [[ "$has_border_styling" == true ]]; then
         printf '+change-list-label(%s)' "$(view_label "$next_view")"
     fi
+    if [[ "$_FZJ_FOOTER" == true ]]; then
+        printf '+change-footer(%s)' "$(view_footer "$next_view")"
+    fi
     printf '+change-preview-label( %s )+reload(bash -c _fzj_list)\n' "$(preview_label "$next_view")"
 }
 
@@ -664,17 +810,7 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
         fi
         mode="$(preview_label "$view")"
         if [[ "$mode" == Details ]]; then
-            tmux display-message -p -t "$2" $'#{session_name}\t#{window_name}\t#{pane_id}\t#{pane_current_command}\t#{@agent_pane_context_project}\t#{@agent_pane_summary}\t#{@agent_pane_activity}\t#{@agent_pane_context_active}\t#{@agent_pane_attention}\t#{@agent_pane_attention_reason}\t#{@agent_pane_snooze_until}' |
-                awk -F '\t' '{
-                    gsub(/[[:cntrl:]]/, " ", $6)
-                    printf "\n  \033[1;38;2;137;180;250m%s\033[0m   %s\n", $4, ($8 == "1" ? "Working" : "Idle")
-                    printf "  \033[2m%s / %s  %s\033[0m\n", $1,$2,$3
-                    if ($5 != "") printf "\n  \033[1m%s\033[0m\n",$5
-                    if ($6 != "") printf "\n  %s\n",$6
-                    if ($7 != "") printf "  %s\n",$7
-                    if ($9 != "") printf "\n  %s%s   %s\n",$9,($11 ? " (snoozed)" : ""),$10
-                    printf "\n  \033[2mEnter jump   Ctrl-Y terminal\033[0m\n"
-                }'
+            agent_details_preview "$2"
             exit
         fi
         if [[ "$mode" == History && "$2" == *%* ]]; then
@@ -687,6 +823,11 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
         exit
     fi
     case "$2" in
+        labels)
+            if [[ "$view" != all && ! -f "$_FZJ_PICKER_DIR/help" ]]; then
+                printf 'change-header(%s)+refresh-preview\n' "$(view_header "$view")"
+            fi
+            ;;
         refresh)
             # Only refresh inbox views while the picker is open.
             [[ "$view" == all ]] || echo 'reload-sync(bash -c _fzj_list)'
@@ -697,7 +838,7 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
                 rm -f "$_FZJ_PICKER_DIR/help"
             else
                 touch "$_FZJ_PICKER_DIR/help"
-                printf '\n%b\n' '  ctrl-a : all / attention\n  tab    : next view   shift-tab : previous\n  ctrl-t : active agents\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-y : details or history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p / F2 : show or hide preview panel\n  ?      : close'
+                printf '\n%b\n' '  ctrl-a : all / attention\n  tab    : next view   shift-tab : previous\n  ctrl-t : active agents\n  ctrl-g : acknowledge\n  ctrl-s : snooze\n  ctrl-o : resume snoozed request\n  ctrl-y : details or history / terminal\n  ctrl-x : kill\n  ctrl-r : rename\n  ctrl-n : new\n  ctrl-d : detach\n  ctrl-p / F2 : show or hide preview panel\n  ?      : close'
             fi
             ;;
         preview)
@@ -707,6 +848,13 @@ if [[ "$1" == --preview-row || "$1" == --inbox ]]; then
                 touch "$_FZJ_PREVIEW_FILE"
             fi
             printf 'change-preview-label( %s )+refresh-preview\n' "$(preview_label "$view")"
+            ;;
+        resume)
+            [[ "$view" == snoozed && "$4" =~ ^[0-9a-f]+$ && "$3" == *%* ]] || exit 0
+            deadline="$(tmux show-options -pqv -t "$3" @agent_pane_snooze_until)"
+            [[ "$deadline" =~ ^[0-9]+$ ]] || exit 0
+            TMUX_ATTENTION_OWNER='' tmux-attention wake --target "$3" --marker-id "$4" --until "$deadline" ||
+                tmux display-message 'Could not resume request. Check tmux-attention version.'
             ;;
         ack|snooze)
             [[ "$view" == attention || "$view" == snoozed ]] || exit 0

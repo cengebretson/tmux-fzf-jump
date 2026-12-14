@@ -53,7 +53,7 @@ if grep -q 'change-list-label' <<< "${toggle_output}"; then
 fi
 for label in Pending Active Snoozed Recent Pending; do
     toggle_output="$(./select_pane.sh --toggle-view "$view_state" true inbox)"
-    grep -Fq $'\033[1;7m '"$label"$' \033[0m' <<< "$toggle_output"
+    grep -Fq $'\033[1;7m '"$label 0"$' \033[0m' <<< "$toggle_output"
 done
 compact="$(_FZJ_NARROW=true ./select_pane.sh --toggle-view "$view_state" false inbox)"
 grep -Fq ' Active ' <<< "$compact"
@@ -121,7 +121,7 @@ if command -v tmux >/dev/null 2>&1; then
     printf '#!/usr/bin/env bash\nif [[ -n "${FZJ_TEST_CLIENT_WIDTH:-}" && "${1:-}" == "display-message" && "${*: -1}" == "#{client_width}" ]]; then\n    printf "%%s\\n" "${FZJ_TEST_CLIENT_WIDTH}"\n    exit 0\nfi\nexec %q -S %q "$@"\n' "${real_tmux}" "${socket_path}" > "${shim_dir}/tmux"
     printf '%s\n' \
         '#!/usr/bin/env bash' \
-        'if [[ "${1:-}" == "--version" ]]; then printf "0.74.2\\n"; exit; fi' \
+        'if [[ "${1:-}" == "--version" ]]; then printf "${FZJ_TEST_VERSION:-0.74.2}\\n"; exit; fi' \
         'if [[ -n "${FZJ_TEST_FZF_ARGS:-}" ]]; then printf "%s\\n" "$@" > "${FZJ_TEST_FZF_ARGS}"; fi' \
         'if [[ -n "${FZJ_ARGS_CAPTURE:-}" ]]; then printf "%s\\n" "$@" > "${FZJ_ARGS_CAPTURE}"; fi' \
         'if [[ -n "${FZJ_LIST_CAPTURE:-}" ]]; then cat > "${FZJ_LIST_CAPTURE}"; else cat >/dev/null; fi' > "${shim_dir}/fzf"
@@ -262,6 +262,22 @@ if command -v tmux >/dev/null 2>&1; then
         FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
         grep -Fq "$pane_id aabb " "$attention_list_capture"
         grep -Fq custom-done "$attention_list_capture"
+        # A two-line card is a single selectable record with a hidden action target.
+        FZJ_TEST_VERSION=0.75.0 FZJ_TEST_CLIENT_WIDTH=170 FZJ_LIST_CAPTURE="$attention_list_capture" \
+            FZJ_ARGS_CAPTURE="$attention_args_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view snoozed
+        grep -Fq -- '--read0' "$attention_args_capture"
+        grep -Fq 'Snoozed 1' "$attention_args_capture"
+        grep -Fq '^O resume' "$attention_args_capture"
+        tr '\000' '\n' < "$attention_list_capture" | grep -F "$pane_id aabb " | grep snoozed >/dev/null
+        test "$(tr -cd '\000' < "$attention_list_capture" | wc -c)" -eq 1
+
+        tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_history_0 \
+            "$(date '+%Y-%m-%d %H:%M:%S')  marked  done  source=test  reason=-  id=aabb"
+        printf 'snoozed\n' > "$attention_args_capture"
+        details="$(_FZJ_CARDS=true _FZJ_VIEW_FILE="$attention_args_capture" PATH="$shim_dir:$PATH" \
+            ./select_pane.sh --preview-row "$pane_id" '')"
+        [[ "$details" == *Timeline* && "$details" == *"marked  done"* && "$details" != *"id=aabb"* ]]
+        tmux -S "$socket_path" set-option -pu -t "$pane_id" @agent_history_0
         tmux -S "$socket_path" set-option -p -t "$pane_id" @agent_last_clear $'1700000000\treview\told-review'
         FZJ_LIST_CAPTURE="$attention_list_capture" PATH="$shim_dir:$PATH" ./select_pane.sh --view recent
         grep -Fq "$pane_id - " "$attention_list_capture"
