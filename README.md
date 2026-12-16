@@ -235,9 +235,11 @@ The supported states are `input`, `blocked`, `review`, and `done`. The attention
 ```bash
 set -g @tmux_attention_icon_input   "󱐋"
 set -g @tmux_attention_icon_blocked ""
-set -g @tmux_attention_icon_review  "󰛨"
+set -g @tmux_attention_icon_review  "󰈈"
 set -g @tmux_attention_icon_done    ""
-set -g @tmux_attention_icon_working "󰚩"
+set -g @tmux_attention_icon_idle "○"
+set -g @tmux_attention_icon_snoozed "󰒲"
+set -g @tmux_attention_icon_working "✦"
 ```
 
 When a marker also records a reason (tmux-attention's `@agent_attention_reason`, e.g. `approval_required`), it is shown dimmed next to the icon on that window/pane row.

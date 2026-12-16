@@ -116,7 +116,7 @@ function view_header() {
         case "$tab" in
             Pending) count=$pending; icon="$_FZJ_AI" ;;
             Active) count=$agents; icon="$_FZJ_AW" ;;
-            Snoozed) count=$snoozed; icon='󰒲' ;;
+            Snoozed) count=$snoozed; icon="$_FZJ_AS" ;;
             Recent) count=$recent; icon='󰋚' ;;
         esac
         if [[ "$_FZJ_NARROW" == true && "$tab" != "$active" ]]; then continue; fi
@@ -374,6 +374,10 @@ function select_pane() {
     export _FZJ_HC="${highlight_color}" _FZJ_AC="${activity_color}"
     export _FZJ_AI="${attention_icon_input}" _FZJ_AB="${attention_icon_blocked}"
     export _FZJ_AR="${attention_icon_review}" _FZJ_AD="${attention_icon_done}"
+    local idle_icon snoozed_icon
+    idle_icon="$(get_tmux_option '@tmux_attention_icon_idle' "${default_attention_icon_idle}")"
+    snoozed_icon="$(get_tmux_option '@tmux_attention_icon_snoozed' "${default_attention_icon_snoozed}")"
+    export _FZJ_AIDLE="$idle_icon" _FZJ_AS="$snoozed_icon"
     export _FZJ_AW="${attention_icon_working}"
     _FZJ_RECENT="$(get_tmux_option '@fzf_pane_switch_recent-seconds' "${default_recent_seconds}")"
     [[ "${_FZJ_RECENT}" =~ ^[0-9]+$ ]] || _FZJ_RECENT="${default_recent_seconds}"
@@ -407,10 +411,10 @@ function select_pane() {
                 awk -F'\t' -v view="$view" -v working="$_FZJ_AW" -v pane_icon="${_FZJ_PI}" -v sep="${_FZJ_SEP}" -v cur="${cp}" -v hc="${_FZJ_HC}" -v ac="${_FZJ_AC}" -v ai="${_FZJ_AI}" -v ab="${_FZJ_AB}" -v ar="${_FZJ_AR}" -v ad="${_FZJ_AD}" -v ec="${_FZJ_EC}" -v recent="${_FZJ_RECENT}" -v now="$(date +%s)" '
                     BEGIN {
                         cards=(ENVIRON["_FZJ_CARDS"]=="true")
-                        icons["snoozed"]="󰒲"
+                        icons["snoozed"]=ENVIRON["_FZJ_AS"]
                         colors["snoozed"]="250;179;135"
                         icons["working"]=working
-                        icons["idle"]="○"
+                        icons["idle"]=ENVIRON["_FZJ_AIDLE"]
                         icons["input"]=ai
                         icons["blocked"]=ab
                         icons["review"]=ar

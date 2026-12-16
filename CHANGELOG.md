@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Use a star for working, a lightning bolt for input and an eye for review. Share idle and snoozed icons through tmux-attention.
+
 ### Added
 
 - Give the inbox layered Catppuccin Mocha backgrounds on fzf 0.75+ and color-coded headings in the Details preview.
