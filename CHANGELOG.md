@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Recommend [tmux-orbit](https://github.com/cengebretson/tmux-orbit) for new setups and document how to migrate shortcuts and session filters. Existing bindings and behavior are unchanged.
+
 ## [2.12.0] - 2026-12-15
 
 ### Changed

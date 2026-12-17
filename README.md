@@ -2,6 +2,17 @@
     🔀 tmux-fzf-jump
 </h1>
 
+> [!IMPORTANT]
+> **Use [tmux-orbit](https://github.com/cengebretson/tmux-orbit) going forward.**
+> Orbit is the successor to tmux-fzf-jump. Open Workspace (`--workspace`) to
+> search sessions, windows and panes, or Inbox (`--inbox`) for attention requests.
+> Orbit also honors your existing `@fzf_pane_switch_exclude-sessions` filter.
+>
+> To migrate, follow the [Orbit installation guide](https://github.com/cengebretson/tmux-orbit#readme).
+> Test Orbit with **prefix + O** before removing tmux-fzf-jump from TPM.
+> Update custom shortcuts and menus that call `select_pane.sh` directly.
+> Existing fzf-jump releases remain available.
+
 ![Demonstration of tmux-fzf-pane-switch in action](assets/demo.gif)
 
 Switch to any tmux session, window, or pane using fzf. The list is grouped hierarchically — sessions at the top (sorted by most recently used), windows beneath their session, and panes beneath their window (only shown when a window has more than one pane). Windows and panes with unread activity are marked with a `●` indicator. Optional [tmux-attention](https://github.com/cengebretson/tmux-attention) states replace the normal icon on window and pane rows. Pane rows retain the session name for fuzzy matching, followed by an explicit `@pane_name` when set or the pane's current process.
