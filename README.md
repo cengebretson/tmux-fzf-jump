@@ -11,6 +11,9 @@
 > To migrate, follow the [Orbit installation guide](https://github.com/cengebretson/tmux-orbit#readme).
 > Test Orbit with **prefix + O** before removing tmux-fzf-jump from TPM.
 > Update custom shortcuts and menus that call `select_pane.sh` directly.
+> With TPM, use Orbit's `scripts/launch.sh --client #{q:client_name} --workspace`
+> for the tree or replace `--workspace` with `--inbox` for requests.
+> Keep tmux-attention installed for agent tracking.
 > Existing fzf-jump releases remain available.
 
 ![Demonstration of tmux-fzf-pane-switch in action](assets/demo.gif)
@@ -241,17 +244,10 @@ Pane labels use `<session> / <name>`, with the explicit pane option `@pane_name`
 tmux set-option -p -t %12 @pane_name "api"
 ```
 
-The supported states are `input`, `blocked`, `review`, and `done`. The attention view shows those pane-local states directly. Icon overrides are read from tmux-attention's existing options:
-
-```bash
-set -g @tmux_attention_icon_input   "󱐋"
-set -g @tmux_attention_icon_blocked ""
-set -g @tmux_attention_icon_review  "󰈈"
-set -g @tmux_attention_icon_done    ""
-set -g @tmux_attention_icon_idle "○"
-set -g @tmux_attention_icon_snoozed "󰒲"
-set -g @tmux_attention_icon_working "✦"
-```
+The supported states are `input`, `blocked`, `review`, and `done`. The attention view shows those pane-local states directly. The picker reads tmux-attention's configured icons for input, blocked, review,
+done, idle, snoozed and working. Configure those in
+[tmux-attention](https://github.com/cengebretson/tmux-attention#icon-sets).
+Session, window and pane icons are configured separately in this plugin.
 
 When a marker also records a reason (tmux-attention's `@agent_attention_reason`, e.g. `approval_required`), it is shown dimmed next to the icon on that window/pane row.
 

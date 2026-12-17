@@ -1,6 +1,11 @@
-# CLAUDE.md
+# tmux-fzf-jump contributor guide
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## Migration
+
+Recommend [Orbit](https://github.com/cengebretson/tmux-orbit) for new
+installations. Existing users can still run this plugin. Keep the direct
+launcher, attention view and session exclusion option working. Test Orbit
+separately before assigning it the same shortcuts.
 
 ## What this is
 
@@ -30,7 +35,7 @@ A tmux plugin (TPM-compatible) that lets users switch to any session, window, or
 
 `select_pane.sh` combines output from `tmux list-sessions`, `tmux list-windows -a`, and `tmux list-panes -a` into a single fzf list. Each row hides its target and marker ID with `--with-nth=3..`. The first field is the tmux target passed to `tmux switch-client -t`: a session ID (`$0`), window ID (`@1`), or pane ID (`%4`).
 
-If the optional `tmux-attention` plugin is installed, `select_pane.sh` reads each window's derived `@agent_attention` and `@agent_context_active` summary options, plus each pane's authoritative `@agent_pane_attention` and `@agent_pane_context_active` options. The matching status icon replaces the normal icon on both window and pane rows. Supported attention states are `input`, `blocked`, `review`, and `done`; they take precedence over the working icon for an active agent turn. Icons come from `@tmux_attention_icon_input`, `@tmux_attention_icon_blocked`, `@tmux_attention_icon_review`, `@tmux_attention_icon_done`, and `@tmux_attention_icon_working`, with local fallbacks matching tmux-attention defaults. Window labels always use the native tmux window name. Pane labels retain the session name, then use the active pane project when available, `@pane_name` when explicitly set, and otherwise `pane_current_command`. The pane rename action sets both `@pane_name` and native `pane_title`. When a marker also carries `@agent_pane_attention_reason`, the reason is appended dimmed after the pane label.
+If the optional `tmux-attention` plugin is installed, `select_pane.sh` reads each window's derived `@agent_attention` and `@agent_context_active` summary options, plus each pane's authoritative `@agent_pane_attention` and `@agent_pane_context_active` options. The matching status icon replaces the normal icon on both window and pane rows. Supported attention states are `input`, `blocked`, `review`, and `done`; they take precedence over the working icon for an active agent turn. Icons come from `@tmux_attention_icon_input`, `@tmux_attention_icon_blocked`, `@tmux_attention_icon_review`, `@tmux_attention_icon_done`, and `@tmux_attention_icon_working`, with local fallbacks for installations without those options. Window labels always use the native tmux window name. Pane labels retain the session name, then use the active pane project when available, `@pane_name` when explicitly set, and otherwise `pane_current_command`. The pane rename action sets both `@pane_name` and native `pane_title`. When a marker also carries `@agent_pane_attention_reason`, the reason is appended dimmed after the pane label.
 
 Sessions whose name matches the `@fzf_pane_switch_exclude-sessions` glob (empty by default) are hidden from the list.
 
@@ -52,7 +57,7 @@ The check script runs ShellCheck, Bash syntax validation, the `--version` check,
 
 Keep the runtime compatible with Bash 3.2, the system Bash shipped with macOS.
 CI runs the integration suite with `/bin/bash` on macOS to enforce that boundary. The macOS job uses
-`macos-15-intel` while hosted ARM runners have capacity failures. Both workflows
+`macos-latest` for Homebrew package support. Both workflows
 install Fish so the recent-command integration checks run when tmux 3.8+ and
 Fish 4+ are available.
 
