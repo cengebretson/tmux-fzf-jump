@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-16
+
 ### Changed
 
 - Recommend [tmux-orbit](https://github.com/cengebretson/tmux-orbit) for new setups and document how to migrate shortcuts and session filters. Existing bindings and behavior are unchanged.
@@ -311,7 +313,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Baseline release of the fzf-based session/window/pane switcher.
 
-[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.12.1...HEAD
+[2.12.1]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.12.0...v2.12.1
 [2.12.0]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.2...v2.12.0
 [2.11.2]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.1...v2.11.2
 [2.11.1]: https://github.com/cengebretson/tmux-fzf-jump/compare/v2.11.0...v2.11.1
