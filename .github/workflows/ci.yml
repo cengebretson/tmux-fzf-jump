@@ -32,8 +32,8 @@ jobs:
         run: tests/check.sh
 
   test-macos:
-    # Avoid the macOS ARM runner capacity failures; keep testing system Bash.
-    runs-on: macos-15-intel
+    # Use a supported Homebrew bottle target and keep testing system Bash.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
 
